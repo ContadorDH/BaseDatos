@@ -543,7 +543,102 @@ input[type="file"]::-webkit-file-upload-button{
 
   <div id="app"></div>
 
-  <script type="module">
+  <script>
+(() => {
+  let sb, onIn, box;
+  const home = () => location.origin + location.pathname;
+  const css = `<style>
+  #au{position:fixed;inset:0;z-index:99999;overflow:auto;display:flex;padding:24px 16px;background:#0b1020;color:#e9ecf6;font-family:system-ui,sans-serif}
+  #au form{margin:auto;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
+  #au h1{margin:0;font-size:26px}#au p{margin:0;color:#9aa4c0;line-height:1.5}
+  #au label{display:flex;flex-direction:column;gap:5px;font-size:14px}
+  #au input{font-size:16px;padding:13px;border-radius:10px;border:1px solid #ffffff26;background:#121a33;color:#fff}
+  #au button{font-size:16px;padding:13px;border-radius:10px;border:0;cursor:pointer}
+  #au .p{background:#4c7dff;color:#fff;font-weight:600}#au .l{background:none;color:#9db6ff;padding:6px}
+  #auMsg:not(:empty){padding:10px;border-radius:8px;background:#ffffff12;color:#fff}</style>`;
+  const F = (n, t, type = "text", auto = "off") => `<label>${t}<input name="${n}" type="${type}" autocomplete="${auto}" required ${type === "password" ? 'minlength="8"' : ""}></label>`;
+  const L = (to, t) => `<button type="button" class="l" data-to="${to}">${t}</button>`;
+  const VIEWS = {
+    login: ["Iniciar sesión", "Base de datos de miembros", F("email","Correo","email","email") + F("password","Contraseña","password","current-password"), "Entrar", L("signup","Crear cuenta") + L("forgot","¿Olvidaste tu contraseña?")],
+    signup: ["Crear cuenta", "Un administrador debe autorizar su correo para que pueda entrar.", F("nombres","Nombres") + F("apellidos","Apellidos") + F("cedula","Cédula") + F("telefono","Celular","tel","tel") + F("cargo","Cargo o área (ej.: líder de jóvenes)") + F("email","Correo","email","email") + F("password","Contraseña (mínimo 8)","password","new-password") + F("password2","Repita la contraseña","password","new-password"), "Crear cuenta", L("login","Ya tengo cuenta")],
+    forgot: ["Recuperar contraseña", "Le enviaremos un enlace a su correo.", F("email","Correo","email","email"), "Enviar enlace", L("login","Volver")],
+    reset: ["Nueva contraseña", "Escriba su nueva contraseña.", F("password","Contraseña (mínimo 8)","password","new-password") + F("password2","Repita la contraseña","password","new-password"), "Guardar", ""],
+  };
+  let view = "";
+  const msg = (t) => { document.getElementById("auMsg").textContent = t; };
+
+  function show(v, note = "") {
+    if (!box) { box = document.createElement("div"); box.id = "au"; document.body.appendChild(box); }
+    view = v;
+    const [h, p, fields, ok, links] = VIEWS[v];
+    box.innerHTML = `${css}<form><h1>${h}</h1><p>${p}</p>${fields}<div id="auMsg" role="status"></div><button class="p">${ok}</button>${links}</form>`;
+    msg(note);
+    box.querySelectorAll("[data-to]").forEach((b) => b.onclick = () => show(b.dataset.to));
+    box.querySelector("form").onsubmit = submit;
+  }
+  const hide = () => { box?.remove(); box = null; view = ""; };
+
+  async function submit(e) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target)), btn = e.target.querySelector(".p");
+    const email = (d.email || "").trim().toLowerCase();
+    if ("password2" in d && d.password !== d.password2) return msg("Las contraseñas no coinciden.");
+    btn.disabled = true;
+    try {
+      if (view === "login") {
+        const { error } = await sb.auth.signInWithPassword({ email, password: d.password });
+        if (error) return msg(/confirm/i.test(error.message) ? "Primero confirme su correo con el enlace que le enviamos." : "No se pudo entrar. Revise correo y contraseña.");
+        await onIn();
+      } else if (view === "signup") {
+        const { error } = await sb.auth.signUp({ email, password: d.password, options: { emailRedirectTo: home(),
+          data: { nombres: d.nombres.trim(), apellidos: d.apellidos.trim(), cedula: d.cedula.trim(), telefono: d.telefono.trim(), cargo: d.cargo.trim() } } });
+        if (error) return msg("No se pudo crear la cuenta: " + error.message);
+        show("login", "Revise su correo y confirme la cuenta. Después inicie sesión.");
+      } else if (view === "forgot") {
+        const { error } = await sb.auth.resetPasswordForEmail(email, { redirectTo: home() });
+        msg(error ? "No se pudo enviar: " + error.message : "Si el correo está registrado, recibirá un enlace.");
+      } else {
+        const { error } = await sb.auth.updateUser({ password: d.password });
+        if (error) return msg("No se pudo cambiar: " + error.message);
+        hide(); await onIn();
+      }
+    } catch { msg("Sin conexión. Intente de nuevo."); }
+    finally { btn.disabled = false; }
+  }
+
+  // Fotos y documentos privados: cambia enlaces públicos por enlaces temporales
+  const RE = /\/storage\/v1\/object\/public\/(member-photos|member-docs)\/([^?]+)/;
+  async function sign(url) {
+    const m = String(url).match(RE); if (!m) return url;
+    const { data } = await sb.storage.from(m[1]).createSignedUrl(decodeURIComponent(m[2]), 3600);
+    return data?.signedUrl || url;
+  }
+  const fix = (el) => {
+    const a = el.tagName === "IMG" ? "src" : "href", u = el.getAttribute(a);
+    if (u && RE.test(u)) sign(u).then((s) => { if (s !== u && el.getAttribute(a) === u) el.setAttribute(a, s); });
+  };
+
+  window.ipucAuth = {
+    init(client, after) {
+      sb = client; onIn = after;
+      sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") setTimeout(() => show("reset")); });
+      new MutationObserver((list) => list.forEach((r) => {
+        if (r.type === "attributes") return fix(r.target);
+        r.addedNodes.forEach((n) => { if (n.matches?.("img,a")) fix(n); n.querySelectorAll?.("img,a").forEach(fix); });
+      })).observe(document.documentElement, { subtree: true, childList: true, attributes: true, attributeFilter: ["src","href"] });
+      const open = window.open.bind(window);
+      window.open = (u, ...rest) => {
+        if (!RE.test(String(u))) return open(u, ...rest);
+        const w = open("", "_blank");
+        sign(u).then((s) => w ? (w.location.href = s) : location.assign(s));
+        return w;
+      };
+    },
+    show, hide, isReset: () => view === "reset",
+  };
+})();
+</script>
+<script type="module">
     if ("serviceWorker" in navigator) {
       window.addEventListener("load", async () => {
         try {
@@ -571,9 +666,9 @@ import { createClient } from "https://esm.sh/@supabase/supabase-js@2.49.3";
 
 const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
   auth: {
-    persistSession: false,   // no usamos auth
-    autoRefreshToken: false,
-    detectSessionInUrl: false,
+    persistSession: true,
+    autoRefreshToken: true,
+    detectSessionInUrl: true,
     storage: safeStorage,
   },
 });
@@ -1001,40 +1096,32 @@ function openLoginModal(){
 
 
 async function loginWithEmailModal(){
-  const login = await openLoginModal();
-  if (!login?.email) return;
+  window.ipucAuth.show("login");
+}
 
-  const email = normalizeEmail(login.email);
-  const notify_role = String(login.notify_role || "").trim();
-
-  try{
-    const allowed = await isEmailAllowed(email);
-    if (!allowed){
-      mostrarAviso(`El correo no tiene permiso para usar esta app:\n\n${email}`, "alerta", "Cuenta no autorizada");
-      return;
-    }
-
-    // ✅ guarda email + rol
+async function startSession(){
+  const { data } = await supabase.auth.getSession();
+  const email = normalizeEmail(data?.session?.user?.email);
+  const invite = getInviteTokenFromUrl();
+  let ok = false;
+  try { ok = !!email && await isEmailAllowed(email); } catch(e){ console.error(e); }
+  if (ok) {
     safeStorage.setItem(AUTH_EMAIL_KEY, email);
-    safeStorage.setItem(AUTH_ROLE_KEY, notify_role);
-
-    state.auth.authed = true;
-    state.auth.ready = true;
-    state.auth.email = email;
-    state.auth.photoUrl = "";
-    state.auth.notify_role = notify_role; // ✅ nuevo
-
-    toast("✅ Sesión iniciada.", "success");
-    render();
-
-  } catch(e){
-    state.auth.ready = true;
-    mostrarAviso("No se pudo verificar el permiso del correo.\n\n" + (e?.message || e), "error", "Permisos");
+    safeStorage.setItem(AUTH_ROLE_KEY, data.session.user.user_metadata?.cargo || "");
+  }
+  else safeStorage.removeItem(AUTH_EMAIL_KEY);
+  await bootstrapLocalAuth();
+  if (invite || window.ipucAuth.isReset()) return;
+  if (ok) window.ipucAuth.hide();
+  else {
+    if (email) await supabase.auth.signOut();
+    window.ipucAuth.show("login", email ? "Su cuenta está pendiente de autorización por un administrador." : "");
   }
 }
 
-
 async function logoutLocal(){
+  await supabase.auth.signOut();
+  window.ipucAuth.show("login");
   safeStorage.removeItem(AUTH_EMAIL_KEY);
   safeStorage.removeItem(AUTH_ROLE_KEY); // ✅ nuevo
 
@@ -2837,8 +2924,9 @@ async function handleAppResume(){
 
 
     
-  // ===== Boot: local email auth (sin Google) =====
-bootstrapLocalAuth();
+  // ===== Inicio con sesión real =====
+window.ipucAuth.init(supabase, startSession);
+startSession();
 
 // ✅ Cumpleaños Modal: botón "Enviar a este teléfono"
 document.getElementById("btnCumplePwaPushSelf")?.addEventListener("click", async () => {
