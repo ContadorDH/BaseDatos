@@ -582,6 +582,8 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     const app = document.getElementById("app");
 
     // ===== UI helpers =====
+window.ipucCtx = { supabase, requireAuth: (o) => requireAuth(o) };
+
     function el(html){
       const t=document.createElement("template");
       t.innerHTML=html.trim();
@@ -2885,5 +2887,6 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
+<script src="./extras.js" defer></script>
 </body>
 </html>
