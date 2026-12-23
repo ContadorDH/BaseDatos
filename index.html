@@ -3082,6 +3082,42 @@ body:has(#au) #kFind{display:none}
 #kNav svg{display:block;margin:0 auto 4px;width:22px;height:22px}
 #kMenu button{display:flex;align-items:center;gap:12px}
 #kMenu svg{width:20px;height:20px;color:var(--accent)}
+/* ===== Pantalla de inicio y botón atrás ===== */
+#kHome{position:fixed;inset:0;z-index:900;overflow-y:auto;overscroll-behavior:contain;color:var(--text);
+  padding:calc(22px + var(--st)) 16px calc(24px + var(--sb));
+  background:radial-gradient(520px 320px at 0% 0%,#4f7bf055,transparent 70%),radial-gradient(460px 320px at 100% 22%,#2dd4bf38,transparent 70%),var(--bg);
+  animation:kIn .28s ease-out}
+html[data-k]:not([data-k=home]) #kHome,html[data-k=home] #kNav,html[data-k=home] #kBack,body:has(#au) #kHome,body:has(#au) #kBack{display:none}
+#kHome .in{max-width:520px;margin:0 auto;display:grid;gap:12px}
+#kHome .hi{font-size:14px;color:var(--muted)}
+#kHome h1{margin:2px 0 0;font-size:40px;line-height:1.05;letter-spacing:-1px}
+#kHome .sub{color:var(--muted);font-size:15px}
+#kHome button{font-family:system-ui,-apple-system,sans-serif;cursor:pointer;color:var(--text);transition:transform .1s}
+#kHome button:active{transform:scale(.96)}
+#kHome svg{width:30px;height:30px;flex:0 0 auto}
+#kHome .total{display:flex;align-items:baseline;gap:10px;margin:8px 0 2px}
+#kHome .total b{font-size:34px;color:var(--accent)}
+#kHome .total span{color:var(--muted);font-size:14px}
+#kHome .find{display:flex;align-items:center;gap:12px;padding:15px 16px;border-radius:16px;border:1px solid var(--border);background:var(--card);color:var(--muted);font-size:16px;text-align:left}
+#kHome .find svg{width:22px;height:22px}
+#kHome .tiles{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+#kHome .tile{min-height:148px;border:0;border-radius:24px;padding:18px;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;text-align:left;color:#fff;box-shadow:0 10px 26px #0004}
+#kHome .tile .ic{width:54px;height:54px;border-radius:17px;background:#ffffff2e;display:grid;place-items:center}
+#kHome .tile b{display:block;font-size:19px}
+#kHome .tile small{display:block;font-size:12px;opacity:.9;margin-top:2px}
+#kHome .t1{background:linear-gradient(145deg,#5b8cff,#2f55c9)}
+#kHome .t2{background:linear-gradient(145deg,#17b8a0,#0b7266)}
+#kHome .t3{background:linear-gradient(145deg,#9b6bff,#5a34b8)}
+#kHome .t4{background:linear-gradient(145deg,#ff8a5c,#d13f6b)}
+#kHome .more{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-top:4px}
+#kHome .more button{display:flex;flex-direction:column;align-items:center;gap:7px;padding:13px 4px;border-radius:18px;border:1px solid var(--border);background:var(--card);font-size:12px;font-weight:600}
+#kHome .more svg{width:23px;height:23px;color:var(--accent)}
+#kBack{position:fixed;z-index:955;left:12px;top:calc(8px + var(--st));width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--soft);color:var(--text);display:grid;place-items:center;padding:0;cursor:pointer}
+html[data-k]:not([data-k=home]) body .header-inner{padding-left:66px!important}
+html[data-k]:not([data-k=home]) body #xPan{padding-top:calc(62px + var(--st))!important}
+html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
+@keyframes kIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
+@keyframes kFade{from{opacity:.2}to{opacity:1}}
 </style>
 <script>
 (() => {
@@ -3132,21 +3168,146 @@ body:has(#au) #kFind{display:none}
     .map(([k,n]) => `<button data-k="${k}">${I[k]}<span>${n}</span></button>`).join("")}</div>`;
   document.body.append(nav, menu);
 
+  // ===== Pantalla de inicio =====
+  const tile = (k, c, ic, title, sub) => `<button type="button" class="tile ${c}" data-k="${k}"><span class="ic">${I[ic]}</span><span><b>${title}</b><small>${sub}</small></span></button>`;
+  const small = (k, ic, label) => `<button type="button" data-k="${k}">${I[ic]}${label}</button>`;
+  const h = new Date().getHours();
+  const home = document.createElement("main"); home.id = "kHome";
+  home.innerHTML = `<div class="in">
+    <div><div class="hi">${h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"} 👋</div><h1>Kabod</h1><div class="sub">Base de Datos de Miembros</div></div>
+    <div class="total"><b id="kTotal">…</b><span id="kTotalTxt">miembros registrados</span></div>
+    <button type="button" class="find" data-k="find">${I.find}Buscar por nombre o identificación</button>
+    <div class="tiles">
+      ${tile("ficha", "t1", "home", "Ficha", "Ver y editar miembro")}
+      ${tile("new", "t2", "new", "Nuevo", "Registrar miembro")}
+      ${tile("list", "t3", "list", "Lista", "Todos los miembros")}
+      ${tile("cake", "t4", "cake", "Cumples", "Celebraciones")}
+    </div>
+    <div class="more">
+      ${small("btnShareForm", "btnShareForm", "Compartir")}
+      ${small("btnEnablePush", "btnEnablePush", "Avisos")}
+      ${small("btnCumplePwaOpen", "btnCumplePwaOpen", "Por mes")}
+      ${small("theme", "theme", "Tema")}
+    </div>
+    <div class="more" style="grid-template-columns:1fr">${small("btnLogout", "btnLogout", "Cerrar sesión")}</div>
+  </div>`;
+  const back = document.createElement("button");
+  back.id = "kBack"; back.type = "button"; back.setAttribute("aria-label", "Atrás");
+  back.innerHTML = svg('<path d="M15 5l-7 7 7 7"/>').replace("<svg", '<svg width="24" height="24"');
+  document.body.append(home, back);
+
+  // ===== Navegación con historial =====
+  let screen = "home", panelSeen = false, lastPop = 0;
+  const isPanel = (k) => k === "list" || k === "cake";
+
+  function apply(k) {
+    screen = k; panelSeen = false; root.dataset.k = k;
+    root.classList.remove("k-search"); menu.style.display = "none";
+    tap("xX");
+    if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); }
+    else scrollTo(0, 0);
+  }
+  function go(k) {
+    if (k === screen) return apply(k);
+    history.pushState({ k }, "");
+    apply(k);
+  }
+  // Cierra lo que esté encima (ventanas, menú, buscador) antes de cambiar de pantalla
+  function closeTop() {
+    const open = (id) => document.getElementById(id)?.classList.contains("mostrar");
+    if (document.getElementById("loaderOverlay")?.classList.contains("show")) return true;
+    if (open("avisoContenedor")) { tap("avisoAceptar"); return true; }
+    if (open("confirmContenedor")) { tap("confirmNo"); return true; }
+    if (open("cumplePwaContenedor")) { tap("btnCumplePwaClose"); return true; }
+    if (menu.style.display === "flex") { menu.style.display = "none"; return true; }
+    if (root.classList.contains("k-search")) { root.classList.remove("k-search"); return true; }
+    return false;
+  }
+  function goBack() {
+    if (screen === "home") closeTop();
+    else history.back();
+  }
+
+  history.replaceState({ k: "home" }, "");
+  root.dataset.k = "home";
+  addEventListener("popstate", (e) => {
+    lastPop = Date.now();
+    if (document.getElementById("au")) return;
+    if (closeTop()) { if (screen !== "home") history.pushState({ k: screen }, ""); return; }
+    const k = e.state?.k || "home";
+    if (k === "home" && screen === "home") return history.back(); // entrada sobrante: salir
+    apply(k);
+  });
+  back.onclick = goBack;
+
+  home.onclick = (e) => {
+    const k = e.target.closest("button")?.dataset.k; if (!k) return;
+    if (k === "theme") return setT(t === "dark" ? "light" : "dark");
+    if (k === "find") { go("ficha"); find.click(); return; }
+    if (k === "new") { go("ficha"); tap("btnNew"); return; }
+    if (k === "ficha" || isPanel(k)) return go(k);
+    if (k === "btnCumplePwaOpen") history.pushState({ k: "home" }, ""); // para que "atrás" cierre la ventana
+    tap(k);
+  };
+
   nav.onclick = (e) => {
     const k = e.target.closest("button")?.dataset.k; if (!k) return;
     if (k === "menu") return void (menu.style.display = "flex");
-    tap("xX");
-    if (k === "list" || k === "cake") { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); return; }
-    if (k === "new") { tap("btnNew"); document.getElementById("first_names")?.scrollIntoView({ block: "center", behavior: "smooth" }); }
-    else scrollTo({ top: 0, behavior: "smooth" });
+    if (k === "new") { go("ficha"); tap("btnNew"); document.getElementById("first_names")?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    else go(k === "home" ? "ficha" : k);
   };
   menu.onclick = (e) => {
     const k = e.target.closest("button")?.dataset.k;
     if (e.target !== menu && !k) return;
     menu.style.display = "none";
     if (k === "theme") setT(t === "dark" ? "light" : "dark");
-    else if (k) { tap("xX"); tap(k); }
+    else if (k) tap(k);
   };
+
+  // La X de la lista también cuenta como "atrás"
+  document.addEventListener("click", (e) => {
+    if (!e.isTrusted || !e.target.closest("#xX") || !isPanel(screen)) return;
+    e.preventDefault(); e.stopPropagation(); goBack();
+  }, true);
+
+  new MutationObserver(() => {
+    // Si la lista se cierra sola (al elegir un miembro), se pasa a la ficha
+    if (isPanel(screen)) {
+      const p = document.getElementById("xPan");
+      const visible = !!p && !p.hidden && getComputedStyle(p).display !== "none";
+      if (visible) panelSeen = true;
+      else if (panelSeen) { panelSeen = false; screen = "ficha"; root.dataset.k = screen; history.pushState({ k: screen }, ""); }
+    }
+    // Total de miembros en el inicio
+    const n = document.getElementById("memberCount")?.textContent;
+    const cat = document.getElementById("categoryFilter");
+    const total = document.getElementById("kTotal"), txt = document.getElementById("kTotalTxt");
+    const label = !cat || cat.value === "todo" ? "miembros registrados" : "en " + cat.options[cat.selectedIndex].text;
+    if (n && total.textContent !== n) total.textContent = n;
+    if (txt.textContent !== label) txt.textContent = label;
+  }).observe(document.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["style", "class", "hidden"] });
+
+  // ===== Deslizar para volver =====
+  let touch = null;
+  const scrollsSideways = (el) => {
+    for (; el && el !== document.body; el = el.parentElement)
+      if (el.scrollWidth > el.clientWidth + 2 && /auto|scroll/.test(getComputedStyle(el).overflowX)) return true;
+    return false;
+  };
+  addEventListener("touchstart", (e) => {
+    touch = e.touches.length === 1 ? { x: e.touches[0].clientX, y: e.touches[0].clientY, t: Date.now(), el: e.target } : null;
+  }, { passive: true });
+  addEventListener("touchcancel", () => { touch = null; }, { passive: true });
+  addEventListener("touchend", (e) => {
+    const s = touch; touch = null;
+    if (!s || document.getElementById("au")) return;
+    const dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
+    if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - s.t > 700) return;
+    if (dx < 0 && s.x < innerWidth - 40) return; // hacia la izquierda solo desde el borde derecho
+    if ((s.el === document.activeElement && s.el.matches("input,textarea")) || scrollsSideways(s.el)) return;
+    // Si el teléfono ya retrocedió con su propio gesto, no retroceder dos veces
+    setTimeout(() => { if (lastPop < s.t) goBack(); }, 150);
+  }, { passive: true });
 })();
 </script>
 </body>
