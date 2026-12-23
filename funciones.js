@@ -9,7 +9,7 @@
   const CARTAS = { membresia: "Certificado de membresía", traslado: "Carta de traslado", bautismo: "Certificado de bautismo" };
   const opts = (l, v) => l.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("");
   const largo = (f) => f ? new Date(f + "T12:00").toLocaleDateString("es-CO", { dateStyle: "long" }) : "";
-  const hoy = () => new Date().toLocaleDateString("en-CA");
+  const hoy = () => new Date().toLocaleDateString("sv-SE",{timeZone:"America/Bogota"});
   let todos = [], sel = null;
 
   document.head.insertAdjacentHTML("beforeend", `<style>
@@ -65,7 +65,7 @@
   }
 
   const plano = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const TIT = { estado: "Estado del miembro", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", uso: "Almacenamiento", optimizar: "Optimizar archivos" };
+  const TIT = { estado: "Estado del miembro", inactivos:"Miembros inactivos", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", uso: "Almacenamiento", optimizar: "Optimizar archivos" };
   let pant = "";
   async function abrir(p) {
     const { supabase, requireAuth } = window.ipucCtx;
@@ -73,10 +73,12 @@
     const admin = ["uso","optimizar"].includes(p);
     const origen = $(admin ? "aPan" : "kUser");
     const visible = () => admin ? origen?.style.display === "block" : origen.classList.contains("on");
-    if (pasos.length || !visible() || !await permitido(p) || pasos.length || !visible()) return;
+    if (pasos.length || !visible()) return;
     const actual = ++sesion;
     origen.inert = true;
     paso(() => {
+      clearTimeout(vencimiento); limiteLocal=0; repintar=null;
+      $("fBack").onclick=()=>history.back();
       origen.inert = false;
       $("fPan").style.display = "none";
       $("fBody").replaceChildren();
@@ -84,8 +86,21 @@
     });
     pant = p; sel = null;
     $("fPan").style.visibility = ""; $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
+    $("fBody").innerHTML="<h2>"+TIT[p]+"</h2>";
+    if (!await permitido(p) || !pasos.length || sesion!==actual) return;
     if (p === "uso") return inicio();
-    const r = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
+    const basico="id,first_names,last_names,identification";
+    const campos={
+      estado:basico+",phone,estado,estado_fecha,estado_nota,estado_destino",
+      familia:basico+",family_id,family_role",
+      cartas:basico+",baptism_date,membership_date,estado_nota,estado_destino,event_place,officiant_pastor",
+      informe:"id,first_names,last_names,estado,birth_date,age,created_at,gender,is_sympathizer,baptism_date,holy_spirit_date,family_id",
+      optimizar:"id,first_names,last_names,photo_path,id_document_path"
+    };
+    const r = await window.ipucTodos(() => {
+      const q=supabase.from("members").select(campos[p]||campos.estado).order("first_names");
+      return p==="inactivos"?q.eq("estado","inactivo"):q;
+    });
     if (!pasos.length || sesion !== actual) return;
     if (r.error) return info("No se pudo cargar: " + r.error.message);
     todos = r.data; inicio();
@@ -122,6 +137,25 @@
     } else if (pant === "optimizar") {
       $("fCont").innerHTML = `<p>Comprime las fotos y documentos ya guardados. Se reemplazan los originales y no se puede deshacer: descarga antes una copia de los que quieras conservar.</p><button class="p" id="fOpt">Comprimir archivos guardados</button>`;
       $("fOpt").onclick = optimizar;
+    } else if (pant==="estado" || pant==="inactivos") {
+      const seguimiento=pant==="inactivos";
+      $("fCont").innerHTML=`<p>${seguimiento?"Seguimiento pastoral · Selecciona una persona para consultar su ficha o registrar su regreso.":"Busca una persona para consultar su historial o registrar un cambio."}</p>
+        <details><summary>¿Qué significa cada estado?</summary>${ESTADOS.map(e=>`<p><b>${e}</b> · ${guia[e]}</p>`).join("")}</details><br><div id="fBusca"></div>`;
+      if (!seguimiento) return buscador($("fBusca"),todos,ficha);
+      $("fBusca").innerHTML='<input type="search" placeholder="Nombre o cédula" aria-label="Buscar inactivos"><p role="status"></p><div></div><button>Mostrar más</button>';
+      const [q,total,lista,mas]=$("fBusca").children;
+      let limite=15;
+      const pintar=()=>{
+        const encontrados=todos.filter(m=>m.estado==="inactivo" && plano(nom(m)+" "+m.identification).includes(plano(q.value.trim())));
+        total.textContent=encontrados.length+" personas inactivas";
+        lista.innerHTML=encontrados.slice(0,limite).map(m=>`<button data-id="${esc(m.id)}">${esc(nom(m))}<small>${esc(m.phone||"Sin teléfono")} · ${m.estado_fecha?largo(m.estado_fecha):"Sin fecha registrada"}</small></button>`).join("");
+        mas.hidden=encontrados.length<=limite;
+      };
+      lista.onclick=e=>{const b=e.target.closest("button");if(b) ficha(todos.find(m=>String(m.id)===b.dataset.id));};
+      q.oninput=()=>{limite=15;pintar();};
+      mas.onclick=()=>{limite+=15;pintar();};
+      repintar=pintar;
+      pintar();
     } else buscador($("fCont"), todos, ficha);
   }
 
@@ -226,7 +260,7 @@
       paso(() => {
         sel = null; info("");
         $("fBody").replaceChildren(...buscador);
-        $("fPan").scrollTop = y;
+        repintar?.(); $("fPan").scrollTop = y;
       });
     }
     sel = m; info("");
@@ -245,9 +279,46 @@
     };
     const roles = v => `<option value="">Selecciona un rol</option>` +
       (v && !ROLES.includes(v) ? `<option selected disabled value="${esc(v)}">Rol anterior · Elige uno más preciso</option>` : "") + opts(ROLES, v);
-    if (pant === "estado") {
-      c.innerHTML = `<select id="fEst">${opts(ESTADOS, m.estado)}</select><input id="fNota" placeholder="Nota (ej. iglesia a la que se trasladó)" value="${esc(m.estado_nota)}"><button class="p" id="fSave">Guardar estado</button>`;
-      $("fSave").onclick = () => hacer(() => guardar(m, { estado: $("fEst").value, estado_nota: $("fNota").value.trim() || null }));
+    if (pant === "estado" || pant === "inactivos") {
+      const estado = m.estado || "Sin clasificar";
+      c.innerHTML = `<p><b>Estado actual · ${esc(estado)}</b>${m.estado_fecha ? " desde el "+largo(m.estado_fecha) : ""}
+        <br>${esc(m.estado_nota)} ${esc(m.estado_destino)}</p>
+        ${m.phone ? '<p>Teléfono · '+esc(m.phone)+'</p>' : ""}
+        <div id="fHist"></div><button id="fVer">Ver historial de estados</button>
+        <h3>Cambiar estado</h3>
+        <label>Nuevo estado<select id="fEst"><option value="">Selecciona un estado</option>${opts(ESTADOS.filter(e=>e!==estado))}</select></label>
+        <p id="fAyuda"></p>
+        <label>Fecha del cambio<input type="date" id="fFecha" min="${esc(m.estado_fecha||"")}" max="${hoy()}" value="${hoy()}"></label>
+        <label>Motivo del cambio<textarea rows="2" maxlength="600" id="fNota"></textarea></label>
+        <label hidden id="fLugar">Congregación de destino<input id="fDestino" maxlength="160"></label>
+        <button class="p" id="fSave">Guardar cambio</button>`;
+      const ver=$("fVer"), historial=$("fHist");
+      let antes=null;
+      ver.onclick=async()=>{
+        ver.disabled=true;
+        const {data,error}=await window.ipucCtx.supabase.rpc("kabod_historia",{p_id:m.id,p_antes:antes});
+        ver.disabled=false;
+        if (!ver.isConnected) return;
+        if(error) return info(error.message);
+        historial.insertAdjacentHTML("beforeend",data.map(x=>`<p><b>${largo(x.fecha)}</b><br>${esc(x.anterior)} → ${esc(x.nuevo)}<br>${esc(x.motivo)} ${esc(x.destino)}</p>`).join("") ||
+          (antes ? "" : "<p>Aún no hay cambios registrados.</p>"));
+        antes=data.at(-1)?.id;
+        ver.hidden=data.length<20;
+        ver.textContent="Ver cambios anteriores";
+      };
+      $("fEst").onchange=()=>{
+        $("fLugar").hidden=$("fEst").value!=="trasladado";
+        $("fAyuda").textContent=guia[$("fEst").value]||"";
+      };
+      $("fSave").onclick=()=>hacer(async()=>{
+        const estado=$("fEst").value, fecha=$("fFecha").value, motivo=$("fNota").value.trim();
+        const destino=estado==="trasladado"?$("fDestino").value.trim():null;
+        if(!estado || !fecha || !$("fFecha").checkValidity() || !motivo || destino==="") throw Error("Selecciona el nuevo estado, indica una fecha válida y completa el motivo y el destino si corresponde.");
+        const {error}=await window.ipucCtx.supabase.rpc("kabod_estado",{p_id:m.id,p_anterior:m.estado,p_estado:estado,p_fecha:fecha,p_motivo:motivo,p_destino:destino});
+        if(error) throw Error(error.message);
+        Object.assign(m,{estado,estado_fecha:fecha,estado_nota:motivo,estado_destino:destino});
+        window.dispatchEvent(new CustomEvent("kabodEstado",{detail:m}));
+      });
     } else if (pant === "familia") {
       const fam = m.family_id ? [m, ...todos.filter((x) => x.family_id === m.family_id && x.id !== m.id)] : [m];
       c.innerHTML = `<p>Elige un rol principal para cada integrante del hogar. Los cambios se guardan al seleccionar un rol.</p>` +
@@ -282,7 +353,7 @@
       };
     } else {
       c.innerHTML = `<select id="fTipo">${Object.entries(CARTAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="p" id="fCarta">Preparar documento</button><div id="fDoc"></div>`;
-      $("fCarta").onclick = async () => await permitido("cartas") && carta(m, $("fTipo").value);
+      $("fCarta").onclick = () => carta(m, $("fTipo").value);
     }
     $("fPan").scrollTop = 0;
   }
@@ -307,6 +378,8 @@
   const iglesia = () => { try { return JSON.parse(localStorage.getItem("f_iglesia")) || {}; } catch { return {}; } };
 
   async function informe(mes) {
+    const {data:reactivados,error}=await window.ipucCtx.supabase.rpc("kabod_reactivaciones",{p_mes:mes+"-01"});
+    if(error) throw Error(error.message);
     const d = await pdf(), act = todos.filter((m) => m.estado === "activo");
     const edad = (m) => window.ipucEdad(m.birth_date) ?? m.age;
     const rango = (a, b) => (m) => { const e = edad(m); return e !== null && e !== "" && e >= a && e <= b; };
@@ -316,6 +389,7 @@
     y = escribir(d, `${iglesia().nombre || ""}\nMes: ${mes}. Generado el ${largo(hoy())}.`, y + 2);
     const bloque = (t, filas) => { y = escribir(d, t, y + 6, 14); filas.forEach(([k, v]) => y = escribir(d, `${k}: ${v}`, y + 1)); };
     bloque("Estado", [["Total registrados", todos.length], ...ESTADOS.map((e) => [e[0].toUpperCase() + e.slice(1), n((m) => m.estado === e, todos)])]);
+    bloque("Seguimiento del mes", [["Miembros reactivados (inactivo a activo)",reactivados]]);
     bloque("Miembros activos por categoría", [
       ["Damas Dorcas", n((m) => m.gender === "Femenino")], ["Caballeros", n((m) => m.gender === "Masculino")],
       ["Jóvenes (13 a 35)", n(rango(13, 35))], ["Adolescentes (12 a 17)", n(rango(12, 17))],
@@ -323,7 +397,7 @@
       ["Simpatizantes", n((m) => m.is_sympathizer)]]);
     bloque("Vida espiritual (activos)", [["Bautizados (con fecha)", n((m) => m.baptism_date)], ["Con Espíritu Santo (con fecha)", n((m) => m.holy_spirit_date)], ["Familias relacionadas", new Set(act.map((m) => m.family_id).filter(Boolean)).size]]);
     bloque(`Registrados en el mes: ${nuevos.length}`, nuevos.map((m, i) => [i + 1, nom(m)]));
-    if (!await permitido("informe")) return;
+
     d.save(`informe_${mes}.pdf`);
   }
 
@@ -332,7 +406,7 @@
     const c = iglesia(), quien = `${nom(m)}, con documento de identidad ${m.identification}`;
     const texto = {
       membresia: `Se certifica que ${quien}, es miembro de nuestra congregación${m.membership_date ? " desde el " + largo(m.membership_date) : ""}.`,
-      traslado: `Por medio de la presente informamos que ${quien}, miembro de nuestra congregación, se traslada a ${m.estado_nota || "________"}. Lo recomendamos para que sea recibido como hermano en la fe.`,
+      traslado: `Por medio de la presente informamos que ${quien}, miembro de nuestra congregación, se traslada a ${m.estado_destino || m.estado_nota || "________"}. Lo recomendamos para que sea recibido como hermano en la fe.`,
       bautismo: `Se certifica que ${quien}, fue bautizado(a) en el nombre de Jesús el ${largo(m.baptism_date)}${m.event_place ? " en " + m.event_place : ""}${m.officiant_pastor ? ", oficiado por " + m.officiant_pastor : ""}.`,
     }[tipo] + "\n\nSe expide a solicitud del interesado.";
     const editor = $("fDoc"), tipoCarta = $("fTipo"), preparar = $("fCarta");
@@ -370,43 +444,40 @@
       b.type = "button"; b.dataset.k = "f_" + p; b.textContent = TIT[p];
       if (salir) { b.className = salir.className; salir.before(b); } else c.append(b);
     };
-    ["estado", "familia", "cartas", "informe"].forEach(poner);
-    const actualizar = async () => {
-      const n = ++revision;
-      const datos = await permisos();
-      if (n !== revision) return;
-      for (const b of c.querySelectorAll('[data-k^="f_"]')) {
-        b.style.display = tiene(datos,b.dataset.k.slice(2)) ? "" : "none";
-      }
-      if (pasos.length && !tiene(datos,pant)) {
-        $("fPan").style.visibility = "hidden";
-        history.go(-pasos.length);
-      }
-      clearTimeout(reloj);
-      const restantes = Object.values(datos.accesos || {}).map(v=>Date.parse(v)-Date.parse(datos.ahora)).filter(v=>v>0);
-      reloj = setTimeout(actualizar, Math.min(30000,...restantes)+100);
-    };
-    let revision=0, reloj;
-    c.querySelectorAll('[data-k^="f_"]').forEach(b=>b.style.display="none");
-    new MutationObserver(()=>{if ($("kUser").classList.contains("on")) actualizar();})
-      .observe($("kUser"),{attributes:true,attributeFilter:["class"]});
-    window.ipucCtx.supabase.auth.onAuthStateChange(()=>setTimeout(actualizar,0));
-    document.addEventListener("visibilitychange",()=>{if (!document.hidden) actualizar();});
-    actualizar();
+    ["estado", "inactivos", "familia", "cartas", "informe"].forEach(poner);
   })();
 
-  async function permisos() {
-    const sb = window.ipucCtx.supabase;
-    const {data,error} = await sb.rpc("kabod_permisos");
-    if (error) return {super:(await sb.rpc("es_super")).data===true};
-    return data || {};
+  const guia={
+    activo:"Se congrega regularmente y cuenta en las estadísticas de miembros activos.",
+    inactivo:"Requiere seguimiento pastoral. Sigue en cumpleaños y queda fuera del conteo de activos.",
+    trasladado:"Pertenece a otra congregación. Se conserva la ficha y se excluye de cumpleaños y del conteo de activos.",
+    fallecido:"Se conserva su ficha histórica y se excluye de cumpleaños y del conteo de activos."
+  };
+  let repintar, vencimiento, limiteLocal=0;
+  function expirar(){
+    if (!pasos.length || !limiteLocal || Date.now()<limiteLocal) return;
+    $("fBody").innerHTML="<h2>Permiso vencido</h2><p>Solicita una nueva autorización al superadministrador.</p>";
+    info(""); todos=[]; sel=null; repintar=null;
+    pasos.fill(()=>{},1);
+    $("fBack").onclick=()=>history.go(-pasos.length);
   }
-  function tiene(d,k) {
-    return d.super === true || (!["uso","optimizar"].includes(k) && Date.parse(d.accesos?.[k]) > Date.parse(d.ahora));
-  }
+  document.addEventListener("visibilitychange",expirar);
   async function permitido(k) {
-    if (tiene(await permisos(),k)) return true;
-    if (pasos.length) info("El permiso venció o se retiró.");
+    const inicio=Date.now();
+    const {data,error}=await window.ipucCtx.supabase.rpc("kabod_plazo",{p_opcion:k==="inactivos"?"estado":k});
+    if(error || !Number.isFinite(data)) {
+      info("No se pudo verificar tu autorización. Revisa la conexión y vuelve a intentarlo.");
+      return false;
+    }
+    if(data===-1 || data>0) {
+      if (pasos.length && pant===k) {
+        clearTimeout(vencimiento);
+        limiteLocal=data>0?inicio+data:0;
+        if(limiteLocal) vencimiento=setTimeout(expirar,Math.max(0,limiteLocal-Date.now()));
+      }
+      return true;
+    }
+    info("Tu cuenta no tiene autorización vigente para «"+TIT[k]+"». Solicita al superadministrador el permiso de "+TIT[k==="inactivos"?"estado":k]+" y vuelve a intentarlo.");
     return false;
   }
   window.kMedir = medir;

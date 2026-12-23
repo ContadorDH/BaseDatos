@@ -72,6 +72,7 @@
     <div class="f"><select id="xCat">${Object.entries(CATS).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
       <select id="xMes">${MESES.map((v,i) => `<option value="${i+1}">${v}</option>`).join("")}</select></div>
     <div class="f"><input id="xQ" placeholder="Nombre o cédula"></div>
+    <select id="xEstado" aria-label="Filtrar por estado"><option value="">Todos los estados</option><option value="activo">Activo</option><option value="inactivo">Inactivo</option><option value="trasladado">Trasladado</option><option value="fallecido">Fallecido</option></select>
     <div class="f" id="xMsgBox"><textarea id="xMsg" rows="3">${MSG}</textarea></div>
     <div id="xTools" hidden>
       <div class="f"><button id="xAll">Seleccionar todo</button><button id="xNone">Limpiar</button></div>
@@ -89,14 +90,15 @@
   function pintar() {
     const q = $("xQ").value.trim().toLowerCase(), c = $("xCat").value, mes = +$("xMes").value, s = enviados();
     $("xMes").hidden = $("xMsgBox").hidden = $("xTools").hidden = modo === 1;
-    const base = modo === 1 ? todos.filter((m) => enCat(m, c)) : delMes(mes, c);
+    $("xEstado").hidden=modo!==1;
+    const base = modo === 1 ? todos.filter((m) => enCat(m, c) && (!$("xEstado").value || m.estado===$("xEstado").value)) : delMes(mes, c);
     const hechos = modo === 2 ? base.filter((m) => s[m.id]).length : 0;
     const lista = base.filter((m) => `${nombre(m)} ${m.identification || ""}`.toLowerCase().includes(q)
       && (modo === 1 || !!s[m.id] === verEnviados));
     $("xInfo").textContent = modo === 1 ? `${lista.length} persona(s)`
       : verEnviados ? `${lista.length} enviado(s)` : `${lista.length} pendiente(s)`;
     $("xList").innerHTML = lista.map((m) => `<div class="m"><b>${esc(nombre(m))}</b><br>
-      <small>${esc([m.identification, edad(m) !== null ? edad(m) + " años" : "", m.phone,
+      <small>${esc(m.estado||"Sin estado")} · ${esc([m.identification, edad(m) !== null ? edad(m) + " años" : "", m.phone,
         modo === 2 ? "Día " + m.birth_date.slice(8) : ""].filter(Boolean).join(", "))}</small>
       <div class="f" data-id="${esc(m.id)}">
         ${tel(m) ? `<button data-a="wa">WhatsApp</button>` : ""}
@@ -137,6 +139,7 @@
   $("xT2").onclick = () => { modo = 2; verEnviados = false; pintar(); };
   $("xMes").value = new Date().getMonth() + 1;
   $("xCat").onchange = $("xMes").onchange = () => { elegidos.clear(); pintar(); };
+  $("xEstado").onchange=pintar;
   $("xQ").oninput = pintar;
 
   try { $("xMsg").value = localStorage.getItem("wa_msg") || MSG; } catch {}

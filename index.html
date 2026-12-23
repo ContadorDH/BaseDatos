@@ -2358,7 +2358,18 @@ function viewMiembros(){
     box.appendChild(img);
   }
 
+  function pintarEstado(m){
+    const el=document.getElementById("estadoFicha");
+    if(el) {
+      el.hidden=!m?.estado;
+      el.textContent=m?.estado ? "Estado · "+m.estado.toUpperCase()+(m.estado_fecha?" · "+m.estado_fecha.split("-").reverse().join("/"):"") : "";
+    }
+  }
+  window.addEventListener("kabodEstado",({detail:m})=>{
+    if(state.memberDraft?.id===m.id){Object.assign(state.memberDraft,{estado:m.estado,estado_nota:m.estado_nota,estado_fecha:m.estado_fecha,estado_destino:m.estado_destino});pintarEstado(m);}
+  });
   function fillForm(m){
+    pintarEstado(m);
     $("#first_names").value = m.first_names || "";
     $("#last_names").value = m.last_names || "";
     $("#identification").value = m.identification || "";
@@ -2883,7 +2894,7 @@ function viewInviteForm(inviteToken){
               <div class="row">
                 <div class="col">
                   <label>Nombres *</label>
-                  <input id="first_names" />
+                  <input id="first_names" /><div id="estadoFicha" hidden style="margin-top:8px;font-weight:650;color:var(--text);background:var(--soft);border-radius:12px;padding:9px"></div>
                 </div>
                 <div class="col">
                   <label>Apellidos *</label>
@@ -3393,8 +3404,8 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
-<script src="./extras.js?v=6" defer></script>
-<script src="./funciones.js?v=5" defer></script>
+<script src="./extras.js?v=7" defer></script>
+<script src="./funciones.js?v=6" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}
