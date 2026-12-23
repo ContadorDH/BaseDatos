@@ -631,7 +631,7 @@ input[type="file"]::-webkit-file-upload-button{
   const L = (to, t) => `<button type="button" class="l" data-to="${to}">${t}</button>`;
   const VIEWS = {
     login: ["Iniciar sesión", "Base de datos de miembros", F("email","Correo","email","email") + F("password","Contraseña","password","current-password"), "Entrar", L("signup","Crear cuenta") + L("forgot","¿Olvidaste tu contraseña?")],
-    signup: ["Crear cuenta", "Un administrador debe autorizar su correo para que pueda entrar.", F("nombres","Nombres") + F("apellidos","Apellidos") + F("cedula","Cédula") + F("telefono","Celular","tel","tel") + F("cargo","Cargo o área (ej.: líder de jóvenes)") + F("email","Correo","email","email") + F("password","Contraseña (mínimo 8)","password","new-password") + F("password2","Repita la contraseña","password","new-password"), "Crear cuenta", L("login","Ya tengo cuenta")],
+    signup: ["Crear cuenta", "Cree su cuenta y confirme su correo para entrar.", F("nombres","Nombres") + F("apellidos","Apellidos") + F("cedula","Cédula") + F("telefono","Celular","tel","tel") + F("cargo","Cargo o área (ej.: líder de jóvenes)") + F("email","Correo","email","email") + F("password","Contraseña (mínimo 8)","password","new-password") + F("password2","Repita la contraseña","password","new-password"), "Crear cuenta", L("login","Ya tengo cuenta")],
     forgot: ["Recuperar contraseña", "Le enviaremos un enlace a su correo.", F("email","Correo","email","email"), "Enviar enlace", L("login","Volver")],
     reset: ["Nueva contraseña", "Escriba su nueva contraseña.", F("password","Contraseña (mínimo 8)","password","new-password") + F("password2","Repita la contraseña","password","new-password"), "Guardar", ""],
   };
