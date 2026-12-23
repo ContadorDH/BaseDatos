@@ -103,6 +103,7 @@
       html = `<p>Minutos que cada persona puede editar o eliminar lo que ella misma registró</p>
         <input id="aMin" type="number" min="0" max="1440" value="${c.minutos}"><button class="main" data-a="minutos">Guardar tiempo</button>` +
         fila(`data-a="exportar"`, "Descargar respaldo", "Lista de miembros para Excel") +
+        fila(`data-a="limpiar"`, "Borrar archivos sin uso", "Fotos y documentos que ya nadie usa") +
         fila(`data-a="cerrar_enlaces"`, `<span class="red">Cerrar enlaces compartidos</span>`, "Los enlaces enviados dejan de funcionar");
     }
     if (mio !== turno) return;
@@ -135,12 +136,30 @@
     if (!filas.length) return;
     // El apóstrofo evita que Excel ejecute como fórmula lo escrito en el formulario público
     const celda = (v) => { let t = String(v ?? ""); if (/^[=+\-@]/.test(t)) t = "'" + t; return `"${t.replace(/"/g, '""')}"`; };
+    filas.forEach((f) => { f.age = window.ipucEdad(f.birth_date) ?? f.age; });
     const cols = Object.keys(filas[0]);
     const csv = "\ufeff" + [cols, ...filas.map((f) => cols.map((c) => f[c]))].map((f) => f.map(celda).join(";")).join("\r\n");
     const a = document.createElement("a");
     a.href = URL.createObjectURL(new Blob([csv], { type: "text/csv" }));
     a.download = `miembros_${new Date().toISOString().slice(0, 10)}.csv`;
     a.click();
+  }
+
+  async function limpiar() {
+    const { data, error } = await supabase.rpc("archivos_sin_uso");
+    if (error) throw new Error(error.message);
+    if (!data.length) return void ($("aInfo").textContent = "No hay archivos sin uso.");
+    const mb = (data.reduce((s, f) => s + f.bytes, 0) / 1048576).toFixed(1);
+    abrir({ v: "conf", texto: `¿Borrar ${data.length} archivo(s) sin uso (${mb} MB)? No se puede deshacer.`, fn: async () => {
+      for (const b of ["member-photos", "member-docs"]) {
+        const rutas = data.filter((f) => f.bucket === b).map((f) => f.nombre);
+        if (!rutas.length) continue;
+        const r = await supabase.storage.from(b).remove(rutas);
+        if (r.error) return fallo(r.error);
+      }
+      await pintar();
+      $("aInfo").textContent = "Archivos borrados.";
+    } });
   }
 
   $("aOpen").onclick = () => abrir({ v: "inicio" });
@@ -172,6 +191,7 @@
     if (a === "si") { despues = p.fn; return history.back(); }
     if (!a) return;
     if (a === "exportar") return exportar().catch(fallo);
+    if (a === "limpiar") return limpiar().catch(fallo);
     if (p.correo && cuentas.find((c) => c.correo === p.correo)?.es_yo) return;
     const datos = a === "nuevo" ? { correo: $("aCorreo").value.trim() }
       : a === "minutos" ? { valor: parseInt($("aMin").value, 10) || 0 }

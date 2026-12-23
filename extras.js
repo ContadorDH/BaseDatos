@@ -101,7 +101,7 @@
       <div class="f" data-id="${esc(m.id)}">
         ${tel(m) ? `<button data-a="wa">WhatsApp</button>` : ""}
         ${modo === 2 ? `<button data-a="sent">${s[m.id] ? "Enviado ✓ (quitar)" : "Marcar enviado"}</button>`
-          : `${m.id_document_url ? `<button data-a="ver">Ver documento</button>` : ""}<button data-a="subir">Subir documento</button>`}
+          : `${m.id_document_url ? `<button data-a="ver">Ver documento</button>` : ""}<button data-a="subir">Subir documento</button>${m.id_document_path ? `<button data-a="borrar">Borrar documento</button>` : ""}`}
       </div>${modo === 2 && !verEnviados && tel(m)
         ? `<label class="xSel"><input type="checkbox" data-sel="${esc(m.id)}" ${elegidos.has(String(m.id)) ? "checked" : ""}> Seleccionar</label>` : ""}
       </div>`).join("");
@@ -124,7 +124,7 @@
     if (!supabase || (await requireAuth()) === false) return;
     $("xPan").style.display = "block";
     $("xInfo").textContent = "Cargando…";
-    const { data, error } = await supabase.from("members").select("*").order("first_names").limit(5000);
+    const { data, error } = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
     if (error) return void ($("xInfo").textContent = "No se pudo cargar: " + error.message);
     todos = data || [];
     pintar();
@@ -190,8 +190,20 @@
     }
     if (a === "sent") { marcar(m.id, !enviados()[m.id]); pintar(); }
     if (a === "ver") window.open(m.id_document_url, "_blank");
+    if (a === "borrar") borrarDoc(m);
     if (a === "subir") { docId = m.id; $("xFile").click(); }
   };
+
+  async function borrarDoc(m) {
+    if (!confirm(`¿Borrar el documento de ${nombre(m)}? No se puede deshacer.`)) return;
+    const { supabase } = window.ipucCtx, antes = m.id_document_path;
+    const r = await supabase.from("members").update({ id_document_path: null, id_document_url: null }).eq("id", m.id).select().single();
+    if (r.error) return void ($("xInfo").textContent = "No tienes permiso o no se pudo borrar.");
+    await window.ipucBorrar("member-docs", antes);
+    Object.assign(m, r.data);
+    pintar();
+    $("xInfo").textContent = "Documento borrado.";
+  }
 
   $("xFile").onchange = async () => {
     let file = $("xFile").files[0]; const m = todos.find((x) => x.id === docId);
@@ -208,8 +220,10 @@
     const up = await supabase.storage.from("member-docs").upload(path, file);
     if (up.error) return void ($("xInfo").textContent = "No se pudo subir: " + up.error.message);
     const url = supabase.storage.from("member-docs").getPublicUrl(path).data.publicUrl;
+    const antes = m.id_document_path;
     const r = await supabase.from("members").update({ id_document_path: path, id_document_url: url }).eq("id", m.id).select().single();
-    if (r.error) return void ($("xInfo").textContent = "No se pudo guardar: " + r.error.message);
+    if (r.error) { await window.ipucBorrar("member-docs", path); return void ($("xInfo").textContent = "No se pudo guardar: " + r.error.message); }
+    await window.ipucBorrar("member-docs", antes);
     Object.assign(m, r.data);
     $("xFile").value = "";
     pintar();
@@ -226,7 +240,7 @@
       if (Date.now() - contadoEn < 600000) return;
       contadoEn = Date.now();
       setTimeout(async () => {
-        const { data, error } = await sb.from("members").select("id,birth_date").not("birth_date", "is", null).limit(5000);
+        const { data, error } = await window.ipucTodos(() => sb.from("members").select("id,birth_date").not("birth_date", "is", null));
         if (error) contadoEn = 0; else contador(data || []);
       }, 0);
     });

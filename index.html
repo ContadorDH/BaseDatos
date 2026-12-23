@@ -793,6 +793,39 @@ input[type="file"]::-webkit-file-upload-button{
   };
 
   // Reduce imágenes antes de subirlas (ahorra almacenamiento y egreso). Los PDF no se tocan.
+  // Trae todos los registros por tandas: Supabase entrega máximo 1000 por consulta
+  window.ipucTodos = async (consulta) => {
+    const filas = [];
+    for (;;) {
+      const { data, error } = await consulta().order("id").range(filas.length, filas.length + 999);
+      if (error) return { data: null, error };
+      if (!data.length) return { data: filas, error: null };
+      filas.push(...data);
+    }
+  };
+  // Edad a partir de la fecha de nacimiento (null si no hay fecha)
+  window.ipucEdad = (fecha) => {
+    if (!fecha) return null;
+    const [a, m, d] = String(fecha).split("-").map(Number);
+    const h = new Date();
+    return h.getFullYear() - a - (h.getMonth() + 1 < m || (h.getMonth() + 1 === m && h.getDate() < d) ? 1 : 0);
+  };
+  // Filtra por rango de edad con la fecha de nacimiento; si no hay fecha, usa la edad guardada
+  window.ipucPorEdad = (consulta, min, max) => {
+    const hace = (n) => {
+      const h = new Date(), a = h.getFullYear() - n, m = h.getMonth();
+      const d = Math.min(h.getDate(), new Date(a, m + 1, 0).getDate());
+      return `${a}-${String(m + 1).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
+    };
+    return consulta.or(`and(birth_date.lte.${hace(min)},birth_date.gt.${hace(max + 1)}),and(birth_date.is.null,age.gte.${min},age.lte.${max})`);
+  };
+
+  // Borra un archivo que ya no usa nadie (Supabase lo impide si algún registro lo usa)
+  window.ipucBorrar = async (bucket, ruta) => {
+    if (!ruta) return;
+    try { await window.ipucCtx.supabase.storage.from(bucket).remove([ruta]); } catch (e) { console.warn("borrar:", e); }
+  };
+
   window.ipucCompress = async (file, maxSide = 1000, quality = 0.8) => {
     if (!file || !/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.type)) return file;
     try {
@@ -896,7 +929,7 @@ supabase.auth.onAuthStateChange((ev, session) => {
     const { data, error } = await supabase.rpc("es_super");
     if (error || data !== true) return;
     const s = document.createElement("script");
-    s.src = "./admin.js?v=2";
+    s.src = "./admin.js?v=3";
     document.body.appendChild(s);
   }, 0);
 });
@@ -1034,11 +1067,10 @@ async function cargarCumplePwaMes(mesIndex){
   sub.textContent = `Cargando cumpleaños de ${MESES_TXT[mesIndex]}…`;
 
   // Trae solo campos necesarios (evita peso)
-  const { data, error } = await supabase
+  const { data, error } = await window.ipucTodos(() => supabase
     .from("members")
     .select("id, first_names, last_names, birth_date, city, phone")
-    .not("birth_date", "is", null)
-    .limit(5000);
+    .not("birth_date", "is", null));
 
   if (error){
     sub.textContent = "Error cargando cumpleaños.";
@@ -1556,10 +1588,10 @@ async function withAuthRetry(fn){
       switch (String(category || "todo").toLowerCase()) {
         case "damas": consulta = consulta.eq("gender", "Femenino"); break;
         case "caballeros": consulta = consulta.eq("gender", "Masculino"); break;
-        case "jovenes": consulta = consulta.gte("age", 13).lte("age", 35); break;
-        case "adolescentes": consulta = consulta.gte("age", 12).lte("age", 17); break;
-        case "senoritas": consulta = consulta.eq("gender", "Femenino").gte("age", 12).lte("age", 18); break;
-        case "ninos": consulta = consulta.gte("age", 0).lte("age", 11); break;
+        case "jovenes": consulta = window.ipucPorEdad(consulta, 13, 35); break;
+        case "adolescentes": consulta = window.ipucPorEdad(consulta, 12, 17); break;
+        case "senoritas": consulta = window.ipucPorEdad(consulta.eq("gender", "Femenino"), 12, 18); break;
+        case "ninos": consulta = window.ipucPorEdad(consulta, 0, 11); break;
         case "simpatizantes": consulta = consulta.eq("is_sympathizer", true); break;
       }
       const { data, error } = await consulta;
@@ -1575,10 +1607,10 @@ async function withAuthRetry(fn){
         case "todo": break;
         case "damas": q = q.eq("gender", "Femenino"); break;
         case "caballeros": q = q.eq("gender", "Masculino"); break;
-        case "jovenes": q = q.gte("age", 13).lte("age", 35); break;
-        case "adolescentes": q = q.gte("age", 12).lte("age", 17); break;
-        case "senoritas": q = q.eq("gender", "Femenino").gte("age", 12).lte("age", 18); break;
-        case "ninos": q = q.gte("age", 0).lte("age", 11); break;
+        case "jovenes": q = window.ipucPorEdad(q, 13, 35); break;
+        case "adolescentes": q = window.ipucPorEdad(q, 12, 17); break;
+        case "senoritas": q = window.ipucPorEdad(q.eq("gender", "Femenino"), 12, 18); break;
+        case "ninos": q = window.ipucPorEdad(q, 0, 11); break;
         case "simpatizantes": q = q.eq("is_sympathizer", true); break;
         default: break;
       }
@@ -1619,11 +1651,12 @@ async function withAuthRetry(fn){
         is_sympathizer: !!member.is_sympathizer,
         observations: member.observations || null,
         photo_path: photo.path,
-        photo_url: photo.url
-        // ✅ Documento de identidad removido
+        photo_url: photo.url,
+        ...(member.consent_at ? { consent_at: member.consent_at, consent_guardian: member.consent_guardian || null } : {})
       };
 
       const { data, error } = await supabase.from("members").insert(payload).select("*").single();
+      if (error) await window.ipucBorrar("member-photos", photo.path);
       if (error) throw new Error(error.message);
       return data;
     }
@@ -1665,12 +1698,17 @@ async function withAuthRetry(fn){
         is_sympathizer: !!member.is_sympathizer,
         observations: member.observations || null,
         photo_path: photo.path,
-        photo_url: photo.url
-        // ✅ Documento de identidad removido
+        photo_url: photo.url,
+        ...(member.consent_at ? { consent_at: member.consent_at, consent_guardian: member.consent_guardian || null } : {})
       };
 
+      const antes = (await supabase.from("members").select("photo_path").eq("id", id).single()).data?.photo_path;
       const { data, error } = await supabase.from("members").update(payload).eq("id", id).select("*").single();
-      if (error) throw new Error(error.message);
+      if (error) {
+        if (photoFile) await window.ipucBorrar("member-photos", photo.path);
+        throw new Error(error.message);
+      }
+      if (antes !== data.photo_path) await window.ipucBorrar("member-photos", antes);
       return data;
     }
 
@@ -1996,6 +2034,7 @@ function viewMiembros(){
 <div style="display:flex; gap:10px; flex-wrap:wrap;">
   <button class="btn ok" type="button" id="btnTakePhoto">📷 Tomar foto</button>
   <button class="btn" type="button" id="btnPickPhoto">🖼️ Elegir archivo</button>
+  <button class="btn" type="button" id="btnRemovePhoto">🗑️ Quitar foto</button>
 </div>
 
 <!-- ✅ Cámara (Android): abre cámara -->
@@ -2151,6 +2190,13 @@ function viewMiembros(){
               <div style="margin-top:10px;">
                 <label>Observaciones</label>
                 <textarea id="observations" placeholder="Notas adicionales..."></textarea>
+            <div id="consentBox" class="filebox" style="margin-top:12px;">
+              <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text);margin:0;">
+                <input type="checkbox" id="consent" style="width:20px;height:20px;flex:0 0 auto;">
+                <span>Autorizo de manera previa y expresa a la congregación para guardar y usar mis datos personales, incluidos los datos sensibles sobre mi vida religiosa, mi foto y mis documentos, con el fin de llevar el registro de miembros y comunicarse conmigo. Sé que no estoy obligado(a) a autorizar datos sensibles y que puedo consultar, corregir o pedir que se borren mis datos, o retirar esta autorización (Ley 1581 de 2012). Si se trata de un menor de edad, quien marca es su padre, madre o representante legal.</span>
+              </label>
+              <input id="consent_guardian" maxlength="120" placeholder="Si es menor: nombre del padre, madre o representante" style="margin-top:8px;">
+            </div>
               </div>
 
             </div>
@@ -2167,6 +2213,12 @@ function viewMiembros(){
   };
 
   // ✅ Identificación: solo números (NO afecta nada más)
+  // La edad se calcula sola al poner la fecha de nacimiento
+  $("#birth_date").addEventListener("change", (e) => {
+    const n = window.ipucEdad(e.target.value);
+    if (n !== null && n >= 0) $("#age").value = n;
+  });
+
   const idInput = $("#identification");
   if (idInput){
     const onlyDigits = () => {
@@ -2263,7 +2315,9 @@ function viewMiembros(){
     $("#less_than_6_months").checked = !!m.less_than_6_months;
     $("#is_sympathizer").checked = !!m.is_sympathizer;
     $("#observations").value = m.observations || "";
-    $("#age").value = (m.age ?? "") === null ? "" : (m.age ?? "");
+    $("#consentBox").hidden = !!(state.selectedId && m.consent_at);
+    $("#consent_guardian").value = m.consent_guardian || "";
+    $("#age").value = window.ipucEdad(m.birth_date) ?? m.age ?? "";
     $("#church_role").value = m.church_role || "";
     $("#gender").value = m.gender || "";
 
@@ -2414,6 +2468,13 @@ function handlePickedPhoto(file){
   $("#photoInfo").textContent = `${file.name} · vista previa lista`;
   $("#statusBadge").textContent = "Cambios sin guardar";
 }
+
+$("#btnRemovePhoto").addEventListener("click", ()=>{
+  Object.assign(state.memberDraft, { photo_path: null, photo_url: null });
+  $("#photoInput").value = ""; $("#photoInputCamera").value = "";
+  handlePickedPhoto(null);
+  $("#statusBadge").textContent = "Cambios sin guardar";
+});
 
 // ✅ Archivo (galería/archivos)
 $("#photoInput").addEventListener("change", ()=>{
@@ -2578,6 +2639,21 @@ $("#btnSave").addEventListener("click", async ()=>{
     if (!m.gender){
       toast("El género es obligatorio. Selecciona Masculino o Femenino.", "info");
       return;
+    }
+
+    if (!state.selectedId && !$("#consent").checked){
+      toast("Falta marcar la autorización de datos personales.", "info");
+      return;
+    }
+
+    if ($("#consent").checked){
+      const acudiente = $("#consent_guardian").value.trim();
+      if (Number(m.age) < 18 && !acudiente){
+        toast("Escribe quién autoriza por el menor.", "info");
+        return;
+      }
+      m.consent_at = new Date().toISOString();
+      m.consent_guardian = acudiente || null;
     }
 
     const photoFile = state.memberDraft.photo_file || null;
@@ -2877,6 +2953,13 @@ function viewInviteForm(inviteToken){
           <div style="margin-top:10px;">
             <label>Observaciones</label>
             <textarea id="observations" placeholder="Notas adicionales..."></textarea>
+            <div id="consentBox" class="filebox" style="margin-top:12px;">
+              <label style="display:flex;gap:10px;align-items:flex-start;color:var(--text);margin:0;">
+                <input type="checkbox" id="consent" style="width:20px;height:20px;flex:0 0 auto;">
+                <span>Autorizo de manera previa y expresa a la congregación para guardar y usar mis datos personales, incluidos los datos sensibles sobre mi vida religiosa, mi foto y mis documentos, con el fin de llevar el registro de miembros y comunicarse conmigo. Sé que no estoy obligado(a) a autorizar datos sensibles y que puedo consultar, corregir o pedir que se borren mis datos, o retirar esta autorización (Ley 1581 de 2012). Si se trata de un menor de edad, quien marca es su padre, madre o representante legal.</span>
+              </label>
+              <input id="consent_guardian" maxlength="120" placeholder="Si es menor: nombre del padre, madre o representante" style="margin-top:8px;">
+            </div>
           </div>
 
           <div style="display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap;margin-top:14px;">
@@ -2901,6 +2984,12 @@ function viewInviteForm(inviteToken){
 
 
   // Identificación: solo números (igual que la app)
+  // La edad se calcula sola al poner la fecha de nacimiento
+  $("#birth_date").addEventListener("change", (e) => {
+    const n = window.ipucEdad(e.target.value);
+    if (n !== null && n >= 0) $("#age").value = n;
+  });
+
   const idInput = $("#identification");
   if (idInput){
     const onlyDigits = () => {
@@ -3032,6 +3121,17 @@ function viewInviteForm(inviteToken){
         return;
       }
 
+      if (!$("#consent").checked){
+        toast("Falta marcar la autorización de datos personales.", "info");
+        return;
+      }
+
+      const acudiente = $("#consent_guardian").value.trim();
+      if (Number(m.age) < 18 && !acudiente){
+        toast("Escribe quién autoriza por el menor.", "info");
+        return;
+      }
+
       // No subir nada si este celular ya envió o el enlace venció
       if ((await estadoInvitacion()) !== "ok") return;
 
@@ -3074,6 +3174,8 @@ function viewInviteForm(inviteToken){
         observations: m.observations || null,
         photo_path: photo.path,
         photo_url: photo.url,
+        consent_at: new Date().toISOString(),
+        consent_guardian: acudiente || null,
       };
 
       // Guardar con la función SQL de Supabase
@@ -3225,7 +3327,7 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
-<script src="./extras.js" defer></script>
+<script src="./extras.js?v=3" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}
@@ -3673,7 +3775,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
     if (loading || Date.now() - photosAt < 20000 || !window.ipucCtx) return;
     loading = true;
     try {
-      const { data, error } = await window.ipucCtx.supabase.from("members").select("identification,first_names,last_names,photo_url").limit(5000);
+      const { data, error } = await window.ipucTodos(() => window.ipucCtx.supabase.from("members").select("identification,first_names,last_names,photo_url"));
       if (error) throw error;
       photos = new Map();
       (data || []).forEach((m) => {
