@@ -3056,6 +3056,32 @@ html body #xPan .m button{font-size:14px;padding:6px}
 #kMenu button{font:600 16px system-ui;text-align:left;padding:15px;border-radius:12px;border:1px solid var(--border);background:var(--soft);color:var(--text)}
 body{padding-bottom:84px!important}
 body:has(#au) #kNav{display:none}
+/* Encabezado fijo: marca, lupa, categoría y conteo */
+:root{--st:env(safe-area-inset-top,0px);--sb:env(safe-area-inset-bottom,0px)}
+html body .header{position:fixed!important;top:0;left:0;right:0;height:calc(108px + var(--st));z-index:30}
+html body .header-inner{height:54px;box-sizing:content-box;padding:var(--st) 16px 0!important;justify-content:flex-start}
+html body .header .title{font-size:21px;line-height:1.2}
+html body #app{padding-top:calc(110px + var(--st))}
+html body{padding-bottom:160px!important}
+html body .container,html body .card,html body .toolbar-sticky,html body .toolbar-sticky .row{transform:none!important;filter:none!important;backdrop-filter:none!important;contain:none!important;margin:0}
+html body .container{padding:8px 12px}
+html body .toolbar-sticky h3,html body .toolbar-sticky .small{display:none!important}
+html body #categoryFilter{position:fixed;z-index:41;left:14px;top:calc(58px + var(--st));width:calc(100% - 154px)!important;min-width:0!important;height:40px;padding:0 12px;border-radius:12px}
+html body #memberCountBadge{position:fixed;z-index:41;right:14px;top:calc(58px + var(--st));width:118px;height:40px;display:flex;align-items:center;justify-content:center;gap:5px;font-size:13px;padding:0;border-radius:12px}
+html body #memberCountBadge b{font-size:17px;color:var(--accent)}
+/* Acciones de la ficha, fijas sobre el menú */
+html body .toolbar-sticky div:has(>#btnSave){position:fixed;z-index:42;left:12px;right:12px;bottom:calc(76px + var(--sb));display:flex;gap:10px}
+html body .toolbar-sticky div:has(>#btnSave)>.btn{flex:1;background:var(--card)!important;box-shadow:0 4px 16px #0005!important}
+html body .toolbar-sticky div:has(>#btnSave)>#btnSave{background:var(--accent)!important}
+/* Buscador en ventana */
+#kFind{position:fixed;z-index:43;right:12px;top:calc(8px + var(--st));width:42px;height:42px;border-radius:12px;border:1px solid var(--border);background:var(--soft);color:var(--text);display:grid;place-items:center;padding:0}
+html body .panel:has(>.searchbar){display:none}
+html.k-search body .panel:has(>.searchbar){display:block;position:fixed!important;z-index:950;left:12px;right:12px;top:calc(60px + var(--st));max-height:70dvh;overflow:auto;box-shadow:0 0 0 100vmax #000a!important}
+html.k-search body .suggestions{position:static!important;margin-top:10px}
+body:has(#au) #kFind{display:none}
+#kNav svg{display:block;margin:0 auto 4px;width:22px;height:22px}
+#kMenu button{display:flex;align-items:center;gap:12px}
+#kMenu svg{width:20px;height:20px;color:var(--accent)}
 </style>
 <script>
 (() => {
@@ -3073,12 +3099,37 @@ body:has(#au) #kNav{display:none}
   if (new URLSearchParams(location.search).has("invite")) return;
 
   const tap = (id) => document.getElementById(id)?.click();
+  const svg = (d) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${d}</svg>`;
+  const I = {
+    home: svg('<rect x="3" y="4" width="18" height="16" rx="3"/><circle cx="9" cy="10" r="2"/><path d="M6 16c1-3 5-3 6 0M14 9h4M14 13h4"/>'),
+    new: svg('<circle cx="10" cy="8" r="4"/><path d="M3 21c0-4 3-6 7-6s7 2 7 6M19 6v6M16 9h6"/>'),
+    list: svg('<path d="M9 6h12M9 12h12M9 18h12M4 6h.01M4 12h.01M4 18h.01"/>'),
+    cake: svg('<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M4 15h16M12 11V7M12 4v.01"/>'),
+    menu: svg('<path d="M4 7h16M4 12h16M4 17h16"/>'),
+    btnShareForm: svg('<path d="M10 14a4 4 0 0 0 6 0l3-3a4 4 0 0 0-6-6l-1 1M14 10a4 4 0 0 0-6 0l-3 3a4 4 0 0 0 6 6l1-1"/>'),
+    btnEnablePush: svg('<path d="M6 16V11a6 6 0 0 1 12 0v5l2 2H4zM10 21h4"/>'),
+    btnCumplePwaOpen: svg('<rect x="4" y="5" width="16" height="16" rx="2"/><path d="M4 10h16M8 3v4M16 3v4"/>'),
+    theme: svg('<circle cx="12" cy="12" r="8"/><path d="M12 4v16M12 8h6M12 12h8M12 16h6"/>'),
+    btnLogout: svg('<path d="M10 4H5v16h5M15 8l4 4-4 4M19 12H9"/>'),
+    find: svg('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+  };
+  const find = document.createElement("button");
+  find.id = "kFind"; find.type = "button"; find.setAttribute("aria-label", "Buscar miembro");
+  find.innerHTML = I.find.replace("<svg", '<svg width="22" height="22"');
+  document.body.append(find);
+  const root = document.documentElement;
+  find.onclick = () => { tap("xX"); root.classList.toggle("k-search"); document.getElementById("searchBox")?.focus(); };
+  document.addEventListener("click", (e) => {
+    if (!root.classList.contains("k-search") || find.contains(e.target)) return;
+    const inside = e.target.closest(".panel")?.querySelector(":scope > .searchbar");
+    if (!inside || e.target.closest(".suggestions .item")) setTimeout(() => root.classList.remove("k-search"), 50);
+  }, true);
   const nav = document.createElement("nav"); nav.id = "kNav";
-  nav.innerHTML = [["home","🏠","Ficha"],["new","➕","Nuevo"],["list","👥","Lista"],["cake","🎂","Cumples"],["menu","☰","Menú"]]
-    .map(([k,i,n]) => `<button data-k="${k}"><span aria-hidden="true">${i}</span>${n}</button>`).join("");
+  nav.innerHTML = [["home","Ficha"],["new","Nuevo"],["list","Lista"],["cake","Cumples"],["menu","Menú"]]
+    .map(([k,n]) => `<button data-k="${k}">${I[k]}${n}</button>`).join("");
   const menu = document.createElement("div"); menu.id = "kMenu";
-  menu.innerHTML = `<div>${[["btnShareForm","Compartir formulario"],["btnEnablePush","Activar notificaciones"],["btnCumplePwaOpen","Avisos de cumpleaños"],["theme","Cambiar tema claro / oscuro"],["btnLogout","Cerrar sesión"],["close","Cerrar menú"]]
-    .map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("")}</div>`;
+  menu.innerHTML = `<div>${[["btnShareForm","Compartir formulario"],["btnEnablePush","Activar notificaciones"],["btnCumplePwaOpen","Avisos de cumpleaños"],["theme","Cambiar tema claro / oscuro"],["btnLogout","Cerrar sesión"]]
+    .map(([k,n]) => `<button data-k="${k}">${I[k]}<span>${n}</span></button>`).join("")}</div>`;
   document.body.append(nav, menu);
 
   nav.onclick = (e) => {
@@ -3094,7 +3145,7 @@ body:has(#au) #kNav{display:none}
     if (e.target !== menu && !k) return;
     menu.style.display = "none";
     if (k === "theme") setT(t === "dark" ? "light" : "dark");
-    else if (k && k !== "close") { tap("xX"); tap(k); }
+    else if (k) { tap("xX"); tap(k); }
   };
 })();
 </script>
