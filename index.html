@@ -447,7 +447,7 @@ input[type="file"]::-webkit-file-upload-button{
       #kSplash .bot{bottom:0;-webkit-mask-image:linear-gradient(165deg,transparent 70%,#000 77%);mask-image:linear-gradient(165deg,transparent 70%,#000 77%)}
       #kSplash .mid{top:50%;transform:translate(-50%,-50%);animation:sIn 1s ease-out both}
       #kSplash .mid img{-webkit-mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%);mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%)}
-      #kSplash .db{position:absolute;left:68%;top:59.4%;transform:translate(-50%,-50%);white-space:nowrap;font-size:4.1vw;font-size:4.1cqw;font-weight:600;letter-spacing:.34em;text-transform:uppercase}
+      #kSplash .db{position:absolute;left:68%;top:60%;transform:translate(-50%,-50%);white-space:nowrap;font-size:4.1vw;font-size:4.1cqw;font-weight:600;letter-spacing:.34em;text-transform:uppercase}
       #kSplash .db i{font-style:normal;display:inline-block;opacity:0;animation:sLetter .6s ease-out forwards,sShine 1.4s ease-in-out forwards}
       #kSplash .load{position:absolute;left:50%;top:66%;transform:translateX(-50%);width:min(68vw,280px);text-align:center}
       #kSplash .bar{height:5px;border-radius:9px;background:#ffffff1f;overflow:hidden}
@@ -3223,6 +3223,28 @@ body:has(#au) #kUser{display:none}
   #kHome .find{padding:10px 14px}
   #kHome .more button{padding:8px 4px;gap:4px}
 }
+/* ===== Lista y Cumples ===== */
+html body #xPan #xX{display:none!important}
+#kBar{position:fixed;z-index:954;left:0;right:0;top:0;height:calc(58px + var(--st));padding:var(--st) 16px 0 66px;display:none;align-items:center;background:var(--bg);font:800 20px system-ui,sans-serif;color:var(--text)}
+html[data-k=list] #kBar,html[data-k=cake] #kBar{display:flex}
+body:has(#au) #kBar{display:none}
+html body #xPan #xT1,html body #xPan #xT2{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:52px;padding:8px 12px;border-radius:16px;font-weight:700;font-size:14px;line-height:1.2;background:var(--card)!important;color:var(--muted)!important}
+html[data-k=list] body #xPan #xT1,html[data-k=cake] body #xPan #xT2{background:linear-gradient(145deg,#5b8cff,#2f55c9)!important;color:#fff!important;border-color:transparent!important;box-shadow:0 8px 20px #2f55c955!important}
+#xPan .kIc{width:19px;height:19px;flex:0 0 auto;pointer-events:none}
+html body #xPan select,html body #xPan input:not([type=checkbox]):not([type=file]){background:var(--card)!important;border-radius:16px;min-height:50px;padding-left:16px}
+html body #xPan input[type=search]:not([type=file]):not([type=checkbox]),html body #xPan input[placeholder*="édula"]:not([type=file]):not([type=checkbox]){padding-left:46px!important;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%238b95b0' stroke-width='2' stroke-linecap='round'%3E%3Ccircle cx='11' cy='11' r='7'/%3E%3Cpath d='M20 20l-4-4'/%3E%3C/svg%3E") 16px center/19px no-repeat!important}
+html body #xPan .m{border-radius:22px;padding:14px;margin-bottom:12px;background:linear-gradient(160deg,var(--card),var(--soft))!important;border:1px solid var(--border)!important;box-shadow:0 8px 22px #0003}
+#xPan .kHead{display:flex;align-items:center;gap:13px;margin-bottom:12px}
+#xPan .kWho{flex:1;min-width:0;line-height:1.45;overflow-wrap:anywhere}
+#xPan .kAv{position:relative;flex:0 0 58px;width:58px;height:58px;border-radius:50%;padding:2px;background:linear-gradient(145deg,#5b8cff,#2dd4bf)}
+#xPan .kAv span,#xPan .kAv img{position:absolute;inset:2px;width:54px;height:54px;border-radius:50%}
+#xPan .kAv span{display:grid;place-items:center;background:var(--card);color:var(--text);font-weight:800;font-size:18px}
+#xPan .kAv img{object-fit:cover;opacity:0;transition:opacity .25s}
+html body #xPan .kActions{display:grid!important;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:8px}
+html body #xPan .m .kAct{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:6px;min-height:62px;margin:0;padding:8px 4px;border-radius:16px;font-size:12px;font-weight:600;line-height:1.2;text-align:center;text-decoration:none;cursor:pointer;background:#4f7bf01c!important;color:var(--text)!important;border:1px solid #4f7bf040!important}
+html body #xPan .m .kAct .kIc{width:22px;height:22px;color:var(--accent)}
+html body #xPan .m .kWa{background:#25d3661c!important;border-color:#25d36650!important}
+html body #xPan .m .kWa .kIc{color:#25d366}
 /* Confirmaciones con el tema de la app */
 html body #confirmContenedor .aviso{width:340px;padding:24px 20px;border-radius:24px;box-shadow:0 24px 60px #0008!important}
 #confirmContenedor h3{margin:0;font-size:20px}
@@ -3345,7 +3367,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     screen = k; panelSeen = false; root.dataset.k = k;
     root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on");
     tap("xX");
-    if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); }
+    if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); decorate(); loadPhotos(); }
     else scrollTo(0, 0);
   }
   function go(k) {
@@ -3413,7 +3435,93 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     e.preventDefault(); e.stopPropagation(); goBack();
   }, true);
 
+  // ===== Diseño de Lista y Cumples =====
+  const bar = document.createElement("div"); bar.id = "kBar"; document.body.append(bar);
+  const ico = (d) => svg(d).replace("<svg", '<svg class="kIc"');
+  const ICONS = {
+    wa: ico('<path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.8z"/><path d="M9 9c0 3 3 6 6 6l1-1.500-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/>'),
+    see: ico('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
+    up: ico('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
+    search: ico('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+    cake: ico('<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M4 15h16M12 11V7M12 4v.01"/>'),
+  };
+  const clean = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
+  let photos = new Map(), photosAt = 0, loading = false;
+
+  async function loadPhotos() {
+    if (loading || Date.now() - photosAt < 20000 || !window.ipucCtx) return;
+    loading = true;
+    try {
+      const { data, error } = await window.ipucCtx.supabase.from("members").select("identification,first_names,last_names,photo_url").limit(5000);
+      if (error) throw error;
+      photos = new Map();
+      (data || []).forEach((m) => {
+        if (!m.photo_url) return;
+        photos.set(clean(m.identification), m.photo_url);
+        photos.set(clean(`${m.first_names} ${m.last_names}`), m.photo_url);
+      });
+      photosAt = Date.now();
+    } catch (e) { console.warn("fotos:", e); photosAt = Date.now(); }
+    loading = false;
+    decorate();
+  }
+
+  function decorate() {
+    const panel = document.getElementById("xPan"); if (!panel) return;
+    const title = screen === "cake" ? "Cumpleaños" : "Miembros";
+    if (bar.textContent !== title) bar.textContent = title;
+    [["xT1", ICONS.search], ["xT2", ICONS.cake]].forEach(([id, ic]) => {
+      const b = document.getElementById(id);
+      if (b && !b.querySelector(".kIc")) b.insertAdjacentHTML("afterbegin", ic);
+    });
+    panel.querySelectorAll(".m").forEach((card) => {
+      card.querySelectorAll("button,a,label").forEach((b) => {
+        if (b.querySelector(".kIc")) return;
+        const label = clean(b.textContent);
+        const type = label.includes("whatsapp") ? "wa" : label.startsWith("ver ") ? "see" : label.startsWith("subir") ? "up" : "";
+        if (!type) return;
+        b.insertAdjacentHTML("afterbegin", ICONS[type]);
+        b.classList.add("kAct"); if (type === "wa") b.classList.add("kWa");
+        if (b.parentElement !== card) b.parentElement.classList.add("kActions");
+      });
+      let av = card.querySelector(".kAv");
+      if (!av) {
+        const head = document.createElement("div"), who = document.createElement("div");
+        head.className = "kHead"; who.className = "kWho";
+        const nodes = [];
+        for (const n of card.childNodes) {
+          if (n.nodeType === 1 && (n.matches("button,a,label,input") || n.querySelector("button,a,label,input"))) break;
+          nodes.push(n);
+        }
+        if (!nodes.length) return;
+        card.prepend(head); who.append(...nodes);
+        const name = (who.querySelector("b,strong,h3,h4") || who.firstElementChild || who).textContent.trim();
+        const parts = name.split(/\s+/);
+        av = document.createElement("div"); av.className = "kAv"; av.dataset.name = clean(name);
+        av.innerHTML = "<span></span>";
+        av.firstChild.textContent = ((parts[0]?.[0] || "") + (parts[parts.length > 2 ? parts.length - 2 : 1]?.[0] || "")).toUpperCase();
+        head.append(av, who);
+      }
+      if (av.querySelector("img")) return;
+      const ids = card.querySelector(".kWho")?.textContent.match(/\d{4,}/g) || [];
+      const url = ids.map((i) => photos.get(i)).find(Boolean) || photos.get(av.dataset.name);
+      if (!url) return;
+      const img = document.createElement("img");
+      img.alt = ""; img.onload = () => { img.style.opacity = 1; }; img.src = url;
+      av.append(img);
+    });
+  }
+
+  // Cambiar de pestaña dentro de la lista actualiza el título
+  document.addEventListener("click", (e) => {
+    const b = e.isTrusted && e.target.closest("#xT1,#xT2");
+    if (!b || !isPanel(screen)) return;
+    screen = b.id === "xT1" ? "list" : "cake"; root.dataset.k = screen;
+    history.replaceState({ k: screen }, "");
+  });
+
   new MutationObserver(() => {
+    if (isPanel(screen)) { decorate(); loadPhotos(); }
     // Si la lista se cierra sola (al elegir un miembro), se pasa a la ficha
     if (isPanel(screen)) {
       const p = document.getElementById("xPan");
