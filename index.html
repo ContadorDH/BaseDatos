@@ -1112,7 +1112,8 @@ setTimeout(() => {
     e.preventDefault();
     e.stopPropagation();
 
-    const msg = `Hola ${nombre || ""} 😊 ¡Feliz cumpleaños! 🎂🎉\nDios te bendiga.`;
+    let plantilla = ""; try { plantilla = localStorage.getItem("wa_msg") || ""; } catch {}
+    const msg = (plantilla || "Feliz cumpleaños {nombre}. ¡Dios le bendiga!").replaceAll("{nombre}", nombre || "Hermano(a)");
     openWhatsApp(m.phone || "", msg);
   });
 
@@ -1541,16 +1542,27 @@ async function withAuthRetry(fn){
 
     
     // ===== Members API (misma lógica que tu preload) =====
-    async function searchMembers(query){
+    async function searchMembers(query, category){
       const q = String(query||"").trim();
       if (!q) return [];
       const like = `%${q}%`;
-      const { data, error } = await supabase
+      let consulta = supabase
         .from("members")
         .select("*")
         .or(`identification.ilike.${like},first_names.ilike.${like},last_names.ilike.${like}`)
         .order("created_at", { ascending:false })
         .limit(20);
+      // Mismos criterios de categoría que el conteo
+      switch (String(category || "todo").toLowerCase()) {
+        case "damas": consulta = consulta.eq("gender", "Femenino"); break;
+        case "caballeros": consulta = consulta.eq("gender", "Masculino"); break;
+        case "jovenes": consulta = consulta.gte("age", 13).lte("age", 35); break;
+        case "adolescentes": consulta = consulta.gte("age", 12).lte("age", 17); break;
+        case "senoritas": consulta = consulta.eq("gender", "Femenino").gte("age", 12).lte("age", 18); break;
+        case "ninos": consulta = consulta.gte("age", 0).lte("age", 11); break;
+        case "simpatizantes": consulta = consulta.eq("is_sympathizer", true); break;
+      }
+      const { data, error } = await consulta;
       if (error) throw new Error(error.message);
       return data || [];
     }
@@ -2372,7 +2384,7 @@ function viewMiembros(){
         renderSuggestions([]);
         return;
       }
-      const items = await withAuthRetry(() => searchMembers(q));
+      const items = await withAuthRetry(() => searchMembers(q, getCategoriaActual()));
 
       renderSuggestions(items);
     } catch(e){
@@ -2620,7 +2632,7 @@ $("#btnSave").addEventListener("click", async ()=>{
   $("#btnSearch").addEventListener("click", async ()=>{
     try{
       const q = ($("#searchBox").value || "").trim();
-     const items = await withAuthRetry(() => searchMembers(q));
+     const items = await withAuthRetry(() => searchMembers(q, getCategoriaActual()));
 
       renderSuggestions(items);
     } catch(e){

@@ -31,7 +31,35 @@
     try { localStorage.setItem(KEY, JSON.stringify(s)); } catch {}
   };
 
+  const MSG = "Feliz cumpleaños {nombre}. ¡Dios le bendiga!";
+  const elegidos = new Set();
+  let verEnviados = false;
+  const mensaje = (m) => $("xMsg").value.replaceAll("{nombre}", nombre(m) || "Hermano(a)");
+  const delMes = (mes, c) => todos.filter((m) => enCat(m, c) && Number((m.birth_date || "").split("-")[1]) === mes)
+    .sort((a, b) => a.birth_date.slice(8).localeCompare(b.birth_date.slice(8)));
+  // Cumpleañeros del mes elegido que están marcados, tienen teléfono y siguen pendientes
+  const porEnviar = () => delMes(+$("xMes").value, $("xCat").value)
+    .filter((m) => elegidos.has(String(m.id)) && tel(m) && !enviados()[m.id]);
+
+  // Contador de pendientes del mes actual en "Cumples"
+  function contador(lista) {
+    const s = enviados(), mes = new Date().getMonth() + 1;
+    const n = lista.filter((m) => Number((m.birth_date || "").split("-")[1]) === mes && !s[m.id]).length;
+    document.querySelectorAll('button[data-k="cake"]').forEach((b) => {
+      let i = b.querySelector(".xBadge");
+      if (!i) { if (!n) return; i = document.createElement("i"); i.className = "xBadge"; b.style.position ||= "relative"; b.append(i); }
+      if (i.textContent !== String(n)) i.textContent = n;
+      i.hidden = !n;
+    });
+  }
+
   document.head.insertAdjacentHTML("beforeend", `<style>
+  .xBadge{position:absolute;top:4px;right:8px;min-width:20px;height:20px;padding:0 5px;box-sizing:border-box;border-radius:10px;background:#e5484d;color:#fff;font:800 12px/20px system-ui,sans-serif;text-align:center}
+  .xBadge[hidden],#xTools[hidden]{display:none!important}
+  html body #xPan #xSend{width:100%;background:#25d366!important;color:#06240f!important;font-weight:800}
+  html body #xPan #xSend:disabled{opacity:.45}
+  #xPan .xSel{display:flex;align-items:center;gap:10px;padding:8px 2px 0}#xPan .xSel input{width:22px;height:22px}
+  #xPrev{white-space:pre-wrap;overflow-wrap:anywhere}
   #xBtn{position:fixed;right:14px;bottom:calc(14px + env(safe-area-inset-bottom));z-index:900;padding:12px 18px;border:0;border-radius:24px;background:#4c7dff;color:#fff;font-weight:700}
   #xPan{position:fixed;inset:0;z-index:950;background:#0b1020;color:#e9ecf6;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 12px 40px;display:none}
   #xPan button,#xPan select,#xPan input,#xPan textarea{font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid #ffffff22;background:#121a33;color:#e9ecf6}
@@ -44,7 +72,13 @@
     <div class="f"><select id="xCat">${Object.entries(CATS).map(([k,v]) => `<option value="${k}">${v}</option>`).join("")}</select>
       <select id="xMes">${MESES.map((v,i) => `<option value="${i+1}">${v}</option>`).join("")}</select></div>
     <div class="f"><input id="xQ" placeholder="Nombre o cédula"></div>
-    <div class="f" id="xMsgBox"><textarea id="xMsg" rows="3">Feliz cumpleaños {nombre}. ¡Dios le bendiga!</textarea></div>
+    <div class="f" id="xMsgBox"><textarea id="xMsg" rows="3">${MSG}</textarea></div>
+    <div id="xTools" hidden>
+      <div class="f"><button id="xAll">Seleccionar todo</button><button id="xNone">Limpiar</button></div>
+      <div class="f"><button id="xVer">Vista previa</button><button id="xHist">Ver enviados</button></div>
+      <div class="f"><button id="xSend">Enviar por WhatsApp</button></div>
+      <p id="xPrev" hidden></p>
+    </div>
     <p id="xInfo"></p><div id="xList"></div>
     <input type="file" id="xFile" accept="image/*,application/pdf" hidden>
   </div>`);
@@ -54,12 +88,13 @@
 
   function pintar() {
     const q = $("xQ").value.trim().toLowerCase(), c = $("xCat").value, mes = +$("xMes").value, s = enviados();
-    $("xMes").hidden = $("xMsgBox").hidden = modo === 1;
-    const lista = todos.filter((m) => enCat(m, c)
-      && `${nombre(m)} ${m.identification || ""}`.toLowerCase().includes(q)
-      && (modo === 1 || Number((m.birth_date || "").split("-")[1]) === mes));
-    if (modo === 2) lista.sort((a,b) => a.birth_date.slice(8).localeCompare(b.birth_date.slice(8)));
-    $("xInfo").textContent = `${lista.length} persona(s)`;
+    $("xMes").hidden = $("xMsgBox").hidden = $("xTools").hidden = modo === 1;
+    const base = modo === 1 ? todos.filter((m) => enCat(m, c)) : delMes(mes, c);
+    const hechos = modo === 2 ? base.filter((m) => s[m.id]).length : 0;
+    const lista = base.filter((m) => `${nombre(m)} ${m.identification || ""}`.toLowerCase().includes(q)
+      && (modo === 1 || !!s[m.id] === verEnviados));
+    $("xInfo").textContent = modo === 1 ? `${lista.length} persona(s)`
+      : verEnviados ? `${lista.length} enviado(s)` : `${lista.length} pendiente(s)`;
     $("xList").innerHTML = lista.map((m) => `<div class="m"><b>${esc(nombre(m))}</b><br>
       <small>${esc([m.identification, edad(m) !== null ? edad(m) + " años" : "", m.phone,
         modo === 2 ? "Día " + m.birth_date.slice(8) : ""].filter(Boolean).join(", "))}</small>
@@ -67,7 +102,21 @@
         ${tel(m) ? `<button data-a="wa">WhatsApp</button>` : ""}
         ${modo === 2 ? `<button data-a="sent">${s[m.id] ? "Enviado ✓ (quitar)" : "Marcar enviado"}</button>`
           : `${m.id_document_url ? `<button data-a="ver">Ver documento</button>` : ""}<button data-a="subir">Subir documento</button>`}
-      </div></div>`).join("");
+      </div>${modo === 2 && !verEnviados && tel(m)
+        ? `<label class="xSel"><input type="checkbox" data-sel="${esc(m.id)}" ${elegidos.has(String(m.id)) ? "checked" : ""}> Seleccionar</label>` : ""}
+      </div>`).join("");
+    $("xHist").textContent = verEnviados ? "Ver pendientes" : `Ver enviados (${hechos})`;
+    $("xAll").disabled = $("xNone").disabled = $("xVer").disabled = verEnviados;
+    $("xPrev").hidden = true;
+    botonEnviar();
+    if (todos.length) contador(todos);
+  }
+
+  function botonEnviar() {
+    const cola = porEnviar();
+    $("xSend").disabled = verEnviados || !cola.length;
+    $("xSend").textContent = cola.length
+      ? `Enviar a ${nombre(cola[0]).split(" ")[0] || "Hermano(a)"} (quedan ${cola.length})` : "Enviar por WhatsApp";
   }
 
   async function abrir() {
@@ -85,9 +134,40 @@
   $("xBtn").onclick = abrir;
   $("xX").onclick = () => $("xPan").style.display = "none";
   $("xT1").onclick = () => { modo = 1; pintar(); };
-  $("xT2").onclick = () => { modo = 2; pintar(); };
+  $("xT2").onclick = () => { modo = 2; verEnviados = false; pintar(); };
   $("xMes").value = new Date().getMonth() + 1;
-  $("xCat").onchange = $("xMes").onchange = $("xQ").oninput = pintar;
+  $("xCat").onchange = $("xMes").onchange = () => { elegidos.clear(); pintar(); };
+  $("xQ").oninput = pintar;
+
+  try { $("xMsg").value = localStorage.getItem("wa_msg") || MSG; } catch {}
+  $("xMsg").oninput = () => { $("xPrev").hidden = true; try { localStorage.setItem("wa_msg", $("xMsg").value); } catch {} };
+
+  // Selecciona lo que se está viendo (respeta el buscador)
+  $("xAll").onclick = () => { $("xList").querySelectorAll("[data-sel]").forEach((x) => elegidos.add(x.dataset.sel)); pintar(); };
+  $("xNone").onclick = () => { elegidos.clear(); pintar(); };
+  $("xHist").onclick = () => { verEnviados = !verEnviados; pintar(); };
+  $("xVer").onclick = () => {
+    const l = porEnviar();
+    $("xPrev").textContent = l.length
+      ? l.slice(0, 5).map((m) => `• ${nombre(m)}: ${mensaje(m)}`).join("\n\n") : "Seleccione al menos una persona.";
+    $("xPrev").hidden = false;
+  };
+  // Un chat por toque: el celular no deja abrir varios WhatsApp a la vez
+  $("xSend").onclick = () => {
+    const m = porEnviar()[0];
+    if (!m) return;
+    if (!$("xMsg").value.trim()) { $("xPrev").textContent = "Escriba un mensaje primero."; $("xPrev").hidden = false; return; }
+    window.open(`https://wa.me/${tel(m)}?text=${encodeURIComponent(mensaje(m))}`, "_blank");
+    marcar(m.id, true);
+    elegidos.delete(String(m.id));
+    pintar();
+  };
+  $("xList").onchange = (e) => {
+    const id = e.target.dataset.sel; if (!id) return;
+    e.target.checked ? elegidos.add(id) : elegidos.delete(id);
+    $("xPrev").hidden = true;
+    botonEnviar();
+  };
 
   $("xList").onclick = (e) => {
     // Tocar la foto, el nombre o los datos (no un botón) abre la ficha
@@ -105,7 +185,7 @@
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const m = todos.find((x) => String(x.id) === b.parentElement.dataset.id), a = b.dataset.a;
     if (a === "wa") {
-      const txt = modo === 2 ? "?text=" + encodeURIComponent($("xMsg").value.replaceAll("{nombre}", nombre(m))) : "";
+      const txt = modo === 2 ? "?text=" + encodeURIComponent(mensaje(m)) : "";
       window.open(`https://wa.me/${tel(m)}${txt}`, "_blank");
     }
     if (a === "sent") { marcar(m.id, !enviados()[m.id]); pintar(); }
@@ -135,4 +215,20 @@
     pintar();
     $("xInfo").textContent = "Documento guardado.";
   };
+
+  // Muestra el contador apenas hay sesión, sin abrir la lista
+  let contadoEn = 0;
+  (function vigilar() {
+    const sb = window.ipucCtx?.supabase;
+    if (!sb) return void setTimeout(vigilar, 500);
+    sb.auth.onAuthStateChange((ev, session) => {
+      if (!session) { contadoEn = 0; return contador([]); }
+      if (Date.now() - contadoEn < 600000) return;
+      contadoEn = Date.now();
+      setTimeout(async () => {
+        const { data, error } = await sb.from("members").select("id,birth_date").not("birth_date", "is", null).limit(5000);
+        if (error) contadoEn = 0; else contador(data || []);
+      }, 0);
+    });
+  })();
 })();
