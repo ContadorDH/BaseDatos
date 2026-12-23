@@ -4,6 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>IPUC · Miembros (PWA)</title>
+  <link rel="preload" as="image" href="./kabod-splash.jpg">
 
   <!-- PWA -->
   <link rel="manifest" href="./manifest.json" />
@@ -434,6 +435,66 @@ input[type="file"]::-webkit-file-upload-button{
 </head>
 
 <body>
+  <!-- ✅ Splash de inicio -->
+  <div id="kSplash" role="status" aria-label="Cargando Kabod Base de Datos">
+    <style>
+      #kSplash{position:fixed;inset:0;z-index:10000000;background:#000;overflow:hidden;color:#fff;font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;transition:opacity .5s ease,transform .5s ease}
+      #kSplash.out{opacity:0;transform:scale(1.06);pointer-events:none}
+      #kSplash .art{position:absolute;left:50%;transform:translateX(-50%);width:min(100vw,56.28vh);width:min(100vw,56.28dvh);aspect-ratio:941/1672;container-type:inline-size;mix-blend-mode:lighten}
+      #kSplash img{position:absolute;inset:0;width:100%;height:100%}
+      /* arriba y abajo: las curvas llegan hasta los bordes del teléfono */
+      #kSplash .top{top:0;-webkit-mask-image:linear-gradient(165deg,#000 18%,transparent 25%);mask-image:linear-gradient(165deg,#000 18%,transparent 25%)}
+      #kSplash .bot{bottom:0;-webkit-mask-image:linear-gradient(165deg,transparent 70%,#000 77%);mask-image:linear-gradient(165deg,transparent 70%,#000 77%)}
+      #kSplash .mid{top:50%;transform:translate(-50%,-50%);animation:sIn 1s ease-out both}
+      #kSplash .mid img{-webkit-mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%);mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%)}
+      #kSplash .db{position:absolute;left:68%;top:55.7%;transform:translate(-50%,-50%);white-space:nowrap;font-size:4.1vw;font-size:4.1cqw;font-weight:600;letter-spacing:.34em;text-transform:uppercase}
+      #kSplash .db i{font-style:normal;display:inline-block;opacity:0;animation:sLetter .6s ease-out forwards,sShine 1.4s ease-in-out forwards}
+      #kSplash .load{position:absolute;left:50%;top:66%;transform:translateX(-50%);width:min(68vw,280px);text-align:center}
+      #kSplash .bar{height:5px;border-radius:9px;background:#ffffff1f;overflow:hidden}
+      #kSplash .bar b{display:block;height:100%;width:0;border-radius:9px;background:linear-gradient(90deg,#00993d,#00ff55,#d8ffe6);box-shadow:0 0 12px #00ff55}
+      #kSplash .info{display:flex;justify-content:space-between;margin-top:10px;font-size:12px;color:#b9c7bd}
+      #kSplash .info span:last-child{color:#4dff8a;font-variant-numeric:tabular-nums}
+      #kSplash .foot{position:absolute;left:0;right:0;top:73.5%;text-align:center;font-size:12px;color:#aab5ae;line-height:1.9;text-shadow:0 1px 8px #000,0 0 4px #000}
+      #kSplash .foot b{display:block;color:#fff;font-size:14px;letter-spacing:.04em}
+      @keyframes sIn{from{opacity:0;transform:translate(-50%,-50%) scale(.92)}to{opacity:1;transform:translate(-50%,-50%) scale(1)}}
+      @keyframes sLetter{from{opacity:0;transform:translateY(.7em);filter:blur(6px)}to{opacity:1;transform:none;filter:blur(0)}}
+      @keyframes sShine{0%,100%{color:#fff;text-shadow:0 0 6px #00ff5566}50%{color:#8dffb4;text-shadow:0 0 10px #00ff55,0 0 24px #00ff55}}
+      @media (prefers-reduced-motion:reduce){#kSplash *{animation-duration:.01s!important}}
+    </style>
+    <div class="art top"><img src="./kabod-splash.jpg" alt=""></div>
+    <div class="art bot"><img src="./kabod-splash.jpg" alt=""></div>
+    <div class="art mid"><img src="./kabod-splash.jpg" alt="Kabod DH"><div class="db" aria-label="Base de datos"></div></div>
+    <div class="load">
+      <div class="bar"><b id="sBar"></b></div>
+      <div class="info"><span id="sTxt">Iniciando…</span><span id="sPct">0%</span></div>
+    </div>
+    <div class="foot"><span id="sVer"></span><b>Desarrollado por Deimer Herrera</b></div>
+  </div>
+  <script>
+  (() => {
+    const VERSION = "2.0.0"; // 👈 cambie aquí la versión
+    const box = document.getElementById("kSplash");
+    if (new URLSearchParams(location.search).has("invite")) return box.remove();
+    document.getElementById("sVer").textContent = "Versión " + VERSION;
+    box.querySelector(".db").innerHTML = [..."Base de datos"].map((c, i) =>
+      `<i aria-hidden="true" style="animation-delay:${.7 + i * .06}s,${1.9 + i * .05}s">${c === " " ? "&nbsp;" : c}</i>`).join("");
+    const bar = document.getElementById("sBar"), pct = document.getElementById("sPct"), txt = document.getElementById("sTxt");
+    const MS = 3400, start = performance.now();
+    let loaded = document.readyState === "complete";
+    addEventListener("load", () => { loaded = true; });
+    const step = () => {
+      const t = performance.now() - start;
+      let n = Math.min(1, t / MS);
+      if (!loaded && t < 8000) n = Math.min(n, .92); // espera a que la app termine de cargar
+      const v = Math.round(n * 100);
+      bar.style.width = v + "%"; pct.textContent = v + "%";
+      txt.textContent = v < 35 ? "Iniciando…" : v < 70 ? "Conectando…" : v < 100 ? "Preparando datos…" : "¡Listo!";
+      if (v < 100) return void setTimeout(step, 40);
+      setTimeout(() => { box.classList.add("out"); setTimeout(() => box.remove(), 550); }, 250);
+    };
+    step();
+  })();
+  </script>
   <div id="toastContainer" class="toast-container"></div>
 
   <div id="avisoContenedor" class="aviso-contenedor">
@@ -3118,6 +3179,41 @@ html[data-k]:not([data-k=home]) body #xPan{padding-top:calc(62px + var(--st))!im
 html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
 @keyframes kIn{from{opacity:0;transform:translateX(-18px)}to{opacity:1;transform:none}}
 @keyframes kFade{from{opacity:.2}to{opacity:1}}
+/* Inicio ajustado al alto de la pantalla (solo hay scroll si es muy pequeña) */
+#kHome{height:100vh;height:100dvh;bottom:auto;padding:calc(16px + var(--st)) 16px calc(16px + var(--sb))}
+#kHome .in{display:flex;flex-direction:column;gap:10px;min-height:100%}
+#kHome .in>*{flex:0 0 auto}
+#kHome .top{display:flex;justify-content:space-between;align-items:center;gap:12px}
+#kHome h1{font-size:34px}
+#kHome .total{margin:0}
+#kHome .total b{font-size:28px}
+#kHome .find{padding:13px 16px}
+#kHome .tiles{flex:1 1 0;grid-template-rows:1fr 1fr;min-height:228px}
+#kHome .tile{min-height:0;padding:14px;gap:6px}
+#kHome .tile .ic{width:46px;height:46px;border-radius:15px;flex:0 1 46px}
+#kHome .more{margin:0}
+#kHome .more button{padding:10px 4px}
+#kHome .me{width:50px;height:50px;border-radius:50%;flex:0 0 auto;border:2px solid #fff3;background:linear-gradient(145deg,#5b8cff,#2dd4bf);color:#fff;font-size:17px;font-weight:800;box-shadow:0 6px 18px #0005;padding:0}
+#kUser{position:fixed;inset:0;z-index:970;display:none}
+#kUser.on{display:block}
+#kUser .card2{position:absolute;right:max(14px,calc(50vw - 260px));top:calc(74px + var(--st));width:260px;max-height:calc(100dvh - 90px);overflow:auto;background:var(--card);border:1px solid var(--border);border-radius:18px;padding:8px;box-shadow:0 20px 50px #0008;animation:kFade .18s ease-out}
+#kUser .who{padding:10px 12px 12px;border-bottom:1px solid var(--border);margin-bottom:6px;color:var(--text);word-break:break-word}
+#kUser .who small{display:block;color:var(--muted);font-size:12px}
+#kUser button{display:flex;align-items:center;gap:12px;width:100%;padding:13px 12px;border:0;border-radius:12px;background:none;color:var(--text);font:600 15px system-ui;text-align:left;cursor:pointer}
+#kUser button:active{background:var(--soft)}
+#kUser svg{width:20px;height:20px;color:var(--accent)}
+#kUser [data-k=btnLogout],#kUser [data-k=btnLogout] svg{color:#ff5c76}
+body:has(#au) #kUser{display:none}
+@media (max-height:700px){
+  #kHome{padding-top:calc(10px + var(--st));padding-bottom:calc(10px + var(--sb))}
+  #kHome .in{gap:8px}
+  #kHome h1{font-size:28px}
+  #kHome .sub,#kHome .tile small{display:none}
+  #kHome .tiles{min-height:190px}
+  #kHome .tile .ic{width:40px;height:40px;flex-basis:40px}
+  #kHome .find{padding:10px 14px}
+  #kHome .more button{padding:8px 4px;gap:4px}
+}
 </style>
 <script>
 (() => {
@@ -3171,10 +3267,9 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
   // ===== Pantalla de inicio =====
   const tile = (k, c, ic, title, sub) => `<button type="button" class="tile ${c}" data-k="${k}"><span class="ic">${I[ic]}</span><span><b>${title}</b><small>${sub}</small></span></button>`;
   const small = (k, ic, label) => `<button type="button" data-k="${k}">${I[ic]}${label}</button>`;
-  const h = new Date().getHours();
   const home = document.createElement("main"); home.id = "kHome";
   home.innerHTML = `<div class="in">
-    <div><div class="hi">${h < 12 ? "Buenos días" : h < 19 ? "Buenas tardes" : "Buenas noches"} 👋</div><h1>Kabod</h1><div class="sub">Base de Datos de Miembros</div></div>
+    <div class="top"><div><div class="hi" id="kHi"></div><h1>Kabod</h1><div class="sub">Base de Datos de Miembros</div></div><button type="button" class="me" id="kMe" data-k="user" aria-label="Mi cuenta"></button></div>
     <div class="total"><b id="kTotal">…</b><span id="kTotalTxt">miembros registrados</span></div>
     <button type="button" class="find" data-k="find">${I.find}Buscar por nombre o identificación</button>
     <div class="tiles">
@@ -3189,12 +3284,42 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
       ${small("btnCumplePwaOpen", "btnCumplePwaOpen", "Por mes")}
       ${small("theme", "theme", "Tema")}
     </div>
-    <div class="more" style="grid-template-columns:1fr">${small("btnLogout", "btnLogout", "Cerrar sesión")}</div>
   </div>`;
   const back = document.createElement("button");
   back.id = "kBack"; back.type = "button"; back.setAttribute("aria-label", "Atrás");
   back.innerHTML = svg('<path d="M15 5l-7 7 7 7"/>').replace("<svg", '<svg width="24" height="24"');
-  document.body.append(home, back);
+  const user = document.createElement("div"); user.id = "kUser";
+  user.innerHTML = `<div class="card2"><div class="who"><b id="kName">Mi cuenta</b><small id="kMail"></small></div>${[["btnEnablePush","Activar notificaciones"],["btnShareForm","Compartir formulario"],["theme","Cambiar tema"],["btnLogout","Cerrar sesión"]]
+    .map(([k,n]) => `<button type="button" data-k="${k}">${I[k]}<span>${n}</span></button>`).join("")}</div>`;
+  document.body.append(home, back, user);
+
+  // Saludo según la hora
+  const greet = () => {
+    const h = new Date().getHours();
+    document.getElementById("kHi").textContent = h >= 5 && h < 12 ? "Buenos días" : h >= 12 && h < 19 ? "Buenas tardes" : "Buenas noches";
+  };
+  greet(); setInterval(greet, 30000);
+  document.addEventListener("visibilitychange", greet);
+
+  // Iniciales de quien inició sesión
+  let account = null;
+  async function paintUser(email) {
+    let m = {};
+    try { m = (await window.ipucCtx.supabase.auth.getSession()).data?.session?.user?.user_metadata || {}; } catch {}
+    if (email !== account) return;
+    const first = (s) => String(s || "").trim().split(/\s+/)[0] || "";
+    const ini = (first(m.nombres).charAt(0) + first(m.apellidos).charAt(0)) || email.charAt(0) || "?";
+    document.getElementById("kMe").textContent = ini.toUpperCase();
+    document.getElementById("kName").textContent = [m.nombres, m.apellidos].filter(Boolean).join(" ") || "Mi cuenta";
+    document.getElementById("kMail").textContent = email;
+  }
+  user.onclick = (e) => {
+    const k = e.target.closest("button")?.dataset.k;
+    if (e.target !== user && !k) return;
+    user.classList.remove("on");
+    if (k === "theme") setT(t === "dark" ? "light" : "dark");
+    else if (k) tap(k);
+  };
 
   // ===== Navegación con historial =====
   let screen = "home", panelSeen = false, lastPop = 0;
@@ -3202,7 +3327,7 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
 
   function apply(k) {
     screen = k; panelSeen = false; root.dataset.k = k;
-    root.classList.remove("k-search"); menu.style.display = "none";
+    root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on");
     tap("xX");
     if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); }
     else scrollTo(0, 0);
@@ -3219,6 +3344,7 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
     if (open("avisoContenedor")) { tap("avisoAceptar"); return true; }
     if (open("confirmContenedor")) { tap("confirmNo"); return true; }
     if (open("cumplePwaContenedor")) { tap("btnCumplePwaClose"); return true; }
+    if (user.classList.contains("on")) { user.classList.remove("on"); return true; }
     if (menu.style.display === "flex") { menu.style.display = "none"; return true; }
     if (root.classList.contains("k-search")) { root.classList.remove("k-search"); return true; }
     return false;
@@ -3242,6 +3368,7 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
 
   home.onclick = (e) => {
     const k = e.target.closest("button")?.dataset.k; if (!k) return;
+    if (k === "user") { history.pushState({ k: "home" }, ""); return user.classList.add("on"); }
     if (k === "theme") return setT(t === "dark" ? "light" : "dark");
     if (k === "find") { go("ficha"); find.click(); return; }
     if (k === "new") { go("ficha"); tap("btnNew"); return; }
@@ -3278,6 +3405,8 @@ html:not([data-k=home]) body #app{animation:kFade .22s ease-out}
       if (visible) panelSeen = true;
       else if (panelSeen) { panelSeen = false; screen = "ficha"; root.dataset.k = screen; history.pushState({ k: screen }, ""); }
     }
+    const email = document.getElementById("menuEmail")?.textContent || "";
+    if (email && email !== account) { account = email; paintUser(email); }
     // Total de miembros en el inicio
     const n = document.getElementById("memberCount")?.textContent;
     const cat = document.getElementById("categoryFilter");
