@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width,initial-scale=1.0" />
   <title>IPUC · Miembros (PWA)</title>
-  <link rel="preload" as="image" href="./kabod-splash.jpg">
+  <link rel="preload" as="image" href="./kabod-splash.jpg?v=2">
 
   <!-- PWA -->
   <link rel="manifest" href="./manifest.json" />
@@ -447,7 +447,7 @@ input[type="file"]::-webkit-file-upload-button{
       #kSplash .bot{bottom:0;-webkit-mask-image:linear-gradient(165deg,transparent 70%,#000 77%);mask-image:linear-gradient(165deg,transparent 70%,#000 77%)}
       #kSplash .mid{top:50%;transform:translate(-50%,-50%);animation:sIn 1s ease-out both}
       #kSplash .mid img{-webkit-mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%);mask-image:linear-gradient(165deg,transparent 19%,#000 27%,#000 68%,transparent 76%)}
-      #kSplash .db{position:absolute;left:68%;top:55.7%;transform:translate(-50%,-50%);white-space:nowrap;font-size:4.1vw;font-size:4.1cqw;font-weight:600;letter-spacing:.34em;text-transform:uppercase}
+      #kSplash .db{position:absolute;left:68%;top:59.4%;transform:translate(-50%,-50%);white-space:nowrap;font-size:4.1vw;font-size:4.1cqw;font-weight:600;letter-spacing:.34em;text-transform:uppercase}
       #kSplash .db i{font-style:normal;display:inline-block;opacity:0;animation:sLetter .6s ease-out forwards,sShine 1.4s ease-in-out forwards}
       #kSplash .load{position:absolute;left:50%;top:66%;transform:translateX(-50%);width:min(68vw,280px);text-align:center}
       #kSplash .bar{height:5px;border-radius:9px;background:#ffffff1f;overflow:hidden}
@@ -461,9 +461,9 @@ input[type="file"]::-webkit-file-upload-button{
       @keyframes sShine{0%,100%{color:#fff;text-shadow:0 0 6px #00ff5566}50%{color:#8dffb4;text-shadow:0 0 10px #00ff55,0 0 24px #00ff55}}
       @media (prefers-reduced-motion:reduce){#kSplash *{animation-duration:.01s!important}}
     </style>
-    <div class="art top"><img src="./kabod-splash.jpg" alt=""></div>
-    <div class="art bot"><img src="./kabod-splash.jpg" alt=""></div>
-    <div class="art mid"><img src="./kabod-splash.jpg" alt="Kabod DH"><div class="db" aria-label="Base de datos"></div></div>
+    <div class="art top"><img src="./kabod-splash.jpg?v=2" alt=""></div>
+    <div class="art bot"><img src="./kabod-splash.jpg?v=2" alt=""></div>
+    <div class="art mid"><img src="./kabod-splash.jpg?v=2" alt="Kabod DH"><div class="db" aria-label="Base de datos"></div></div>
     <div class="load">
       <div class="bar"><b id="sBar"></b></div>
       <div class="info"><span id="sTxt">Iniciando…</span><span id="sPct">0%</span></div>
@@ -472,10 +472,15 @@ input[type="file"]::-webkit-file-upload-button{
   </div>
   <script>
   (() => {
-    const VERSION = "2.0.0"; // 👈 cambie aquí la versión
     const box = document.getElementById("kSplash");
     if (new URLSearchParams(location.search).has("invite")) return box.remove();
-    document.getElementById("sVer").textContent = "Versión " + VERSION;
+    // La versión se cambia en manifest.json  ("version": "2.0.0")
+    const paintVer = (v) => { const e = document.getElementById("sVer"); if (v && e) e.textContent = "Versión " + v; };
+    try { paintVer(localStorage.getItem("kVersion")); } catch {}
+    fetch("./manifest.json?t=" + Date.now(), { cache: "no-store" }).then((r) => r.json()).then((m) => {
+      paintVer(m.version);
+      try { if (m.version) localStorage.setItem("kVersion", m.version); } catch {}
+    }).catch(() => {});
     box.querySelector(".db").innerHTML = [..."Base de datos"].map((c, i) =>
       `<i aria-hidden="true" style="animation-delay:${.7 + i * .06}s,${1.9 + i * .05}s">${c === " " ? "&nbsp;" : c}</i>`).join("");
     const bar = document.getElementById("sBar"), pct = document.getElementById("sPct"), txt = document.getElementById("sTxt");
@@ -1118,13 +1123,15 @@ async function sendBirthdayPushNow(){
     function cerrarAviso(){ document.getElementById("avisoContenedor").classList.remove("mostrar"); }
     document.getElementById("avisoAceptar").addEventListener("click", cerrarAviso);
 
-    function confirmarHTML(mensaje, titulo="Confirmar"){
+    function confirmarHTML(mensaje, titulo="Confirmar", textoSi="Eliminar"){
       return new Promise((resolve)=>{
         const cont = document.getElementById("confirmContenedor");
         const tEl = document.getElementById("confirmTitulo");
         const mEl = document.getElementById("confirmMensaje");
         const btnNo = document.getElementById("confirmNo");
         const btnSi = document.getElementById("confirmSi");
+        btnSi.textContent = textoSi;
+        cont.classList.toggle("salir", textoSi !== "Eliminar");
 
         tEl.textContent = titulo || "Confirmar";
         mEl.textContent = mensaje || "";
@@ -1766,6 +1773,8 @@ btnEnablePush?.addEventListener("click", async () => {
 
 
 btnLogout?.addEventListener("click", async ()=>{
+  const ok = await confirmarHTML("¿Seguro que deseas cerrar sesión? Tendrás que ingresar de nuevo con tu correo y contraseña.", "Cerrar sesión", "Sí, cerrar sesión");
+  if (!ok) return;
   await logoutLocal();
 });
 
@@ -3214,6 +3223,13 @@ body:has(#au) #kUser{display:none}
   #kHome .find{padding:10px 14px}
   #kHome .more button{padding:8px 4px;gap:4px}
 }
+/* Confirmaciones con el tema de la app */
+html body #confirmContenedor .aviso{width:340px;padding:24px 20px;border-radius:24px;box-shadow:0 24px 60px #0008!important}
+#confirmContenedor h3{margin:0;font-size:20px}
+#confirmContenedor p{color:var(--muted);line-height:1.5;margin:10px 0 0}
+#confirmContenedor .btn{flex:1 1 120px}
+#confirmContenedor.salir .aviso::before{content:"";display:block;width:58px;height:58px;margin:0 auto 14px;border-radius:50%;background:#ff4c6a22 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4c6a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5v16h5M15 8l4 4-4 4M19 12H9'/%3E%3C/svg%3E") center/28px no-repeat}
+html body #confirmContenedor #confirmSi{background:#e0354f!important;border-color:#e0354f!important;color:#fff!important}
 </style>
 <script>
 (() => {
