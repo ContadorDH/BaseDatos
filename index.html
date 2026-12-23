@@ -3018,5 +3018,85 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
   </script>
 <script src="./extras.js" defer></script>
+<style id="kabod">
+html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
+html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}
+html body,html body #au,html body #xPan{background:var(--bg)!important;color:var(--text)!important}
+html body{font-size:16px;overflow-x:hidden}
+html body *{box-sizing:border-box}
+html body .header{background:var(--card)!important;border-bottom:1px solid var(--border)}
+html body .header-inner{padding:10px 16px;padding-top:calc(10px + env(safe-area-inset-top))}
+html body .header .badge,html body .header #btnCumplePwaOpen,html body .header .auth-area{display:none!important}
+html body .container{padding:10px;max-width:900px}
+html body .card{background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+html body .toolbar-sticky{position:static!important;background:none!important;border:0!important;box-shadow:none!important;padding:0!important}
+html body .panel,html body .aviso,html body .suggestions{background:var(--card)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:16px;box-shadow:none}
+html body .panel{padding:14px!important;margin-bottom:12px}
+html body .row{gap:10px}html body .col{min-width:0;flex-basis:240px}
+html body hr.sep{display:none}
+html body input,html body select,html body textarea{background:var(--soft)!important;color:var(--text)!important;border:1px solid var(--border)!important;font-size:16px!important;min-width:0!important;max-width:100%}
+html body .btn,html body #xPan button{background:var(--soft)!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:12px;min-height:46px;box-shadow:none!important}
+html body .btn.primary,html body #au .p{background:var(--accent)!important;color:#fff!important;border-color:var(--accent)!important}
+html body .btn.danger{color:#d92d4c!important}
+html body .badge{background:var(--soft)!important;color:var(--text)!important;border-color:var(--border)!important}
+html body #btnNew,html body #btnShareForm,html body #xBtn{display:none!important}
+html body .small,html body .muted,html body .hint,html body #au p,html body #xPan small{color:var(--muted)!important}
+html body #au button:not(.p){color:var(--accent);background:none}
+html body #xPan{z-index:950;padding-bottom:110px}
+html body #xPan [hidden]{display:none!important}
+html body #xPan textarea{height:84px}
+html body #xPan .f{flex-wrap:nowrap}
+html body #xPan .m{background:var(--card);border:1px solid var(--border);border-radius:14px;padding:12px;margin-bottom:10px}
+html body #xPan .m button{font-size:14px;padding:6px}
+#kNav{position:fixed;left:0;right:0;bottom:0;z-index:960;display:grid;grid-template-columns:repeat(5,1fr);background:var(--card);border-top:1px solid var(--border);padding:6px 4px calc(6px + env(safe-area-inset-bottom))}
+#kNav button{background:none;border:0;color:var(--muted);font:600 12px system-ui;min-height:50px;padding:0}
+#kNav span{display:block;font-size:20px;line-height:1.4}
+#kMenu{position:fixed;inset:0;z-index:970;background:#0008;display:none;align-items:flex-end}
+#kMenu>div{width:100%;background:var(--card);border-radius:20px 20px 0 0;padding:14px 14px calc(18px + env(safe-area-inset-bottom));display:grid;gap:8px}
+#kMenu button{font:600 16px system-ui;text-align:left;padding:15px;border-radius:12px;border:1px solid var(--border);background:var(--soft);color:var(--text)}
+body{padding-bottom:84px!important}
+body:has(#au) #kNav{display:none}
+</style>
+<script>
+(() => {
+  let t = "dark"; try { t = localStorage.getItem("theme") || (matchMedia("(prefers-color-scheme: light)").matches ? "light" : "dark"); } catch {}
+  const setT = (v) => { t = v; document.documentElement.dataset.theme = v; try { localStorage.setItem("theme", v); } catch {}
+    document.querySelector('meta[name="theme-color"]')?.setAttribute("content", v === "light" ? "#ffffff" : "#161d30"); };
+  setT(t);
+  document.title = "Kabod Base de Datos";
+  const brand = () => {
+    const a = document.querySelector(".header .title"), b = document.querySelector(".header .brand .small");
+    if (a && a.textContent !== "Kabod") { a.textContent = "Kabod"; if (b) b.textContent = "Base de Datos"; }
+  };
+  new MutationObserver(brand).observe(document.body, { childList: true, subtree: true });
+  brand();
+  if (new URLSearchParams(location.search).has("invite")) return;
+
+  const tap = (id) => document.getElementById(id)?.click();
+  const nav = document.createElement("nav"); nav.id = "kNav";
+  nav.innerHTML = [["home","🏠","Ficha"],["new","➕","Nuevo"],["list","👥","Lista"],["cake","🎂","Cumples"],["menu","☰","Menú"]]
+    .map(([k,i,n]) => `<button data-k="${k}"><span aria-hidden="true">${i}</span>${n}</button>`).join("");
+  const menu = document.createElement("div"); menu.id = "kMenu";
+  menu.innerHTML = `<div>${[["btnShareForm","Compartir formulario"],["btnEnablePush","Activar notificaciones"],["btnCumplePwaOpen","Avisos de cumpleaños"],["theme","Cambiar tema claro / oscuro"],["btnLogout","Cerrar sesión"],["close","Cerrar menú"]]
+    .map(([k,n]) => `<button data-k="${k}">${n}</button>`).join("")}</div>`;
+  document.body.append(nav, menu);
+
+  nav.onclick = (e) => {
+    const k = e.target.closest("button")?.dataset.k; if (!k) return;
+    if (k === "menu") return void (menu.style.display = "flex");
+    tap("xX");
+    if (k === "list" || k === "cake") { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); return; }
+    if (k === "new") { tap("btnNew"); document.getElementById("first_names")?.scrollIntoView({ block: "center", behavior: "smooth" }); }
+    else scrollTo({ top: 0, behavior: "smooth" });
+  };
+  menu.onclick = (e) => {
+    const k = e.target.closest("button")?.dataset.k;
+    if (e.target !== menu && !k) return;
+    menu.style.display = "none";
+    if (k === "theme") setT(t === "dark" ? "light" : "dark");
+    else if (k && k !== "close") { tap("xX"); tap(k); }
+  };
+})();
+</script>
 </body>
 </html>
