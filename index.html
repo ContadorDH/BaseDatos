@@ -826,11 +826,45 @@ input[type="file"]::-webkit-file-upload-button{
     try { await window.ipucCtx.supabase.storage.from(bucket).remove([ruta]); } catch (e) { console.warn("borrar:", e); }
   };
 
-  window.ipucCompress = async (file, maxSide = 1000, quality = 0.8) => {
+  const cargar = (src) => new Promise((ok, mal) => {
+    const s = document.createElement("script");
+    s.src = src; s.onload = ok; s.onerror = () => { s.remove(); mal(new Error("sin conexión")); };
+    document.head.append(s);
+  });
+  // PDF: cada página se vuelve una imagen liviana. Solo se usa si de verdad pesa menos
+  async function comprimirPdf(file) {
+    const cdn = "https://cdnjs.cloudflare.com/ajax/libs/";
+    try {
+      if (!window.pdfjsLib) await cargar(cdn + "pdf.js/3.11.174/pdf.min.js");
+      if (!window.jspdf) await cargar(cdn + "jspdf/2.5.1/jspdf.umd.min.js");
+      window.pdfjsLib.GlobalWorkerOptions.workerSrc = cdn + "pdf.js/3.11.174/pdf.worker.min.js";
+      const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+      if (pdf.numPages > 10) return file;
+      let out;
+      for (let i = 1; i <= pdf.numPages; i++) {
+        const page = await pdf.getPage(i), base = page.getViewport({ scale: 1 });
+        const vp = page.getViewport({ scale: 1400 / Math.max(base.width, base.height) });
+        const c = document.createElement("canvas");
+        c.width = Math.round(vp.width); c.height = Math.round(vp.height);
+        await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
+        const formato = [base.width, base.height], o = base.width > base.height ? "l" : "p";
+        if (!out) out = new window.jspdf.jsPDF({ unit: "pt", format: formato, orientation: o });
+        else out.addPage(formato, o);
+        out.addImage(c.toDataURL("image/jpeg", 0.6), "JPEG", 0, 0, base.width, base.height);
+      }
+      const blob = out.output("blob");
+      return blob.size < file.size ? new File([blob], file.name || "documento.pdf", { type: "application/pdf" }) : file;
+    } catch (e) { console.warn("No se pudo comprimir el PDF:", e); return file; }
+  }
+
+  // maxSide > 1000 significa documento (debe leerse); lo demás es foto de perfil
+  window.ipucCompress = async (file, maxSide = 1000) => {
+    if (file?.type === "application/pdf") return comprimirPdf(file);
     if (!file || !/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.type)) return file;
+    const doc = maxSide > 1000, lado = doc ? 1400 : 640, quality = doc ? 0.6 : 0.72;
     try {
       const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const scale = Math.min(1, lado / Math.max(img.width, img.height));
       const c = document.createElement("canvas");
       c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
       const g = c.getContext("2d");
@@ -3328,8 +3362,8 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
-<script src="./extras.js?v=4" defer></script>
-<script src="./funciones.js?v=1" defer></script>
+<script src="./extras.js?v=5" defer></script>
+<script src="./funciones.js?v=2" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}

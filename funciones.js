@@ -5,7 +5,7 @@
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const nom = (m) => `${m.first_names || ""} ${m.last_names || ""}`.trim();
   const ESTADOS = ["activo", "inactivo", "trasladado", "fallecido"];
-  const ROLES = ["Esposo", "Esposa", "Padre", "Madre", "Hijo", "Hija", "Otro"];
+  const ROLES = ["Papá o esposo", "Mamá o esposa", "Hijo", "Hija", "Abuelo o abuela", "Otro familiar"];
   const CARTAS = { membresia: "Certificado de membresía", traslado: "Carta de traslado", bautismo: "Certificado de bautismo" };
   const opts = (l, v) => l.map((o) => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("");
   const largo = (f) => f ? new Date(f + "T12:00").toLocaleDateString("es-CO", { dateStyle: "long" }) : "";
@@ -19,8 +19,7 @@
   #fPan .p{background:var(--accent);color:#fff;border:0;font-weight:700}
   #fPan h2,#fPan h3{margin:8px 0}
   </style>`);
-  document.body.insertAdjacentHTML("beforeend", `<button id="fOpen" hidden></button>
-  <div id="fPan"><div><button id="fBack">← Volver</button></div><div id="fBody"></div><p id="fInfo"></p></div>`);
+  document.body.insertAdjacentHTML("beforeend", `<div id="fPan"><div><button id="fBack">← Volver</button></div><div id="fBody"></div><p id="fInfo"></p></div>`);
   const info = (t) => $("fInfo").textContent = t;
   const cerrar = () => $("fPan").style.display = "none";
   const atras = () => sel ? inicio() : cerrar();
@@ -28,29 +27,72 @@
   $("fBack").onclick = atras;
   ["touchstart", "touchend"].forEach((ev) => $("fPan").addEventListener(ev, (e) => e.stopPropagation(), { passive: true }));
 
-  async function abrir() {
+  const plano = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const TIT = { estado: "Estado del miembro", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", optimizar: "Optimizar archivos" };
+  let pant = "";
+  async function abrir(p) {
     const { supabase, requireAuth } = window.ipucCtx;
     if ((await requireAuth()) === false) return;
+    pant = p; sel = null;
     $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
     const r = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
     if (r.error) return info("No se pudo cargar: " + r.error.message);
     todos = r.data; inicio();
   }
-  $("fOpen").onclick = abrir;
-
+  // Buscador: filtra mientras se escribe y se elige tocando el nombre
+  function buscador(caja, lista, elegir) {
+    caja.innerHTML = `<input type="search" placeholder="Escribe nombre o cédula"><div></div>`;
+    const [q, res] = caja.children;
+    const ver = () => {
+      const l = lista.filter((m) => plano(`${nom(m)} ${m.identification}`).includes(plano(q.value)));
+      res.innerHTML = l.slice(0, 8).map((m) => `<button data-id="${m.id}">${esc(nom(m))} · ${esc(m.identification)}</button>`).join("") +
+        `<p>${l.length > 8 ? l.length + " resultados. Escribe más para afinar." : l.length ? "" : "Sin resultados. La persona debe estar registrada."}</p>`;
+    };
+    q.oninput = ver;
+    res.onclick = (e) => { const id = e.target.dataset.id; if (id) elegir(lista.find((m) => m.id === id)); };
+    ver();
+  }
   function inicio() {
     sel = null; info("");
-    $("fBody").innerHTML = `<h2>Gestión</h2><h3>Informe para el pastor</h3><input id="fMes" type="month" value="${hoy().slice(0, 7)}"><button class="p" id="fPdf">Descargar informe en PDF</button>
-      <h3>Estado, familia y cartas</h3><select id="fFil"><option value="">Todos los estados</option>${opts(ESTADOS)}</select><input id="fQ" placeholder="Buscar por nombre o cédula"><div id="fRes"></div>`;
-    const buscar = () => {
-      const q = $("fQ").value.toLowerCase(), e = $("fFil").value;
-      const l = todos.filter((m) => (!e || m.estado === e) && `${nom(m)} ${m.identification || ""}`.toLowerCase().includes(q));
-      $("fRes").innerHTML = `<p>${l.length} persona(s)</p>` + l.slice(0, 50).map((m) => `<button data-id="${m.id}">${esc(nom(m))} (${m.estado})</button>`).join("");
-    };
-    $("fQ").oninput = $("fFil").onchange = buscar;
-    $("fRes").onclick = (e) => { const id = e.target.dataset.id; if (id) ficha(todos.find((m) => m.id === id)); };
-    $("fPdf").onclick = () => informe($("fMes").value || hoy().slice(0, 7)).catch((e) => info(e.message));
-    buscar();
+    $("fBody").innerHTML = `<h2>${TIT[pant]}</h2><div id="fCont"></div>`;
+    if (pant === "informe") {
+      $("fCont").innerHTML = `<input id="fMes" type="month" value="${hoy().slice(0, 7)}"><button class="p" id="fPdf">Descargar informe en PDF</button>`;
+      $("fPdf").onclick = () => informe($("fMes").value || hoy().slice(0, 7)).catch((e) => info(e.message));
+    } else if (pant === "optimizar") {
+      $("fCont").innerHTML = `<p>Comprime las fotos y documentos ya guardados. Se reemplazan los originales y no se puede deshacer: descarga antes una copia de los que quieras conservar.</p><button class="p" id="fOpt">Comprimir archivos guardados</button>`;
+      $("fOpt").onclick = optimizar;
+    } else buscador($("fCont"), todos, ficha);
+  }
+
+  async function optimizar() {
+    if (!confirm("¿Reemplazar las fotos y documentos por versiones comprimidas?")) return;
+    const sb = window.ipucCtx.supabase, btn = $("fOpt");
+    btn.disabled = true;
+    let cambios = 0, ahorro = 0, fallos = 0;
+    for (const [i, m] of todos.entries()) {
+      info(`Revisando ${i + 1} de ${todos.length}. No cierres esta pantalla.`);
+      for (const [bucket, campo, url, lado] of [["member-photos", "photo_path", "photo_url", 640], ["member-docs", "id_document_path", "id_document_url", 1400]]) {
+        const ruta = m[campo]; if (!ruta) continue;
+        try {
+          const bajada = await sb.storage.from(bucket).download(ruta);
+          if (bajada.error) throw bajada.error;
+          const viejo = bajada.data;
+          if (viejo.size < (lado > 1000 ? 300 : 100) * 1024) continue;
+          const pdf = /\.pdf/i.test(ruta);
+          const nuevo = await window.ipucCompress(new File([viejo], pdf ? "doc.pdf" : "img.jpg", { type: pdf ? "application/pdf" : "image/jpeg" }), lado > 1000 ? 1400 : 1000);
+          if (nuevo.size > viejo.size * 0.8) continue;
+          const destino = `${ruta.split("/").slice(0, -1).join("/") || "opt"}/${Date.now()}_opt.${pdf ? "pdf" : "jpg"}`;
+          const up = await sb.storage.from(bucket).upload(destino, nuevo);
+          if (up.error) throw up.error;
+          try { await guardar(m, { [campo]: destino, [url]: sb.storage.from(bucket).getPublicUrl(destino).data.publicUrl }); }
+          catch (e) { await window.ipucBorrar(bucket, destino); throw e; }
+          await window.ipucBorrar(bucket, ruta);
+          cambios++; ahorro += viejo.size - nuevo.size;
+        } catch (e) { console.warn(ruta, e); fallos++; }
+      }
+    }
+    btn.disabled = false;
+    info(`Listo: ${cambios} archivo(s) comprimidos, ${(ahorro / 1048576).toFixed(1)} MB liberados${fallos ? `, ${fallos} con error` : ""}.`);
   }
 
   async function guardar(m, cambios) {
@@ -62,30 +104,37 @@
 
   function ficha(m) {
     sel = m; info("");
-    const fam = m.family_id ? todos.filter((x) => x.family_id === m.family_id && x.id !== m.id) : [];
-    $("fBody").innerHTML = `<h2>${esc(nom(m))}</h2>
-      <h3>Estado</h3><select id="fEst">${opts(ESTADOS, m.estado)}</select><input id="fNota" placeholder="Nota (ej. iglesia a la que se trasladó)" value="${esc(m.estado_nota)}">
-      <h3>Familia</h3><label>Parentesco en el hogar<select id="fRol"><option value="">Sin indicar</option>${opts(ROLES, m.family_role)}</select></label>
-      <button class="p" id="fSave">Guardar estado y parentesco</button>
-      ${fam.map((x) => `<button data-ver="${x.id}">${esc(nom(x))} (${esc(x.family_role || "familiar")})</button>`).join("") || "<p>Sin familiares relacionados.</p>"}
-      <input id="fFam" list="fLista" placeholder="Agregar familiar: escribe el nombre"><datalist id="fLista">${todos.filter((x) => x.id !== m.id).map((x) => `<option value="${esc(nom(x))} · ${esc(x.identification)}">`).join("")}</datalist>
-      <select id="fFamRol">${opts(ROLES)}</select><button id="fAdd">Agregar a la familia</button>
-      ${m.family_id ? `<button id="fDel">Sacar de esta familia</button>` : ""}
-      <h3>Cartas y certificados</h3><select id="fTipo">${Object.entries(CARTAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="p" id="fCarta">Preparar documento</button><div id="fDoc"></div>`;
-    const hacer = (fn) => async () => { try { info("Guardando…"); await fn(); ficha(m); info("Guardado."); } catch (e) { info(e.message); } };
-    $("fSave").onclick = hacer(() => guardar(m, { estado: $("fEst").value, estado_nota: $("fNota").value.trim() || null, family_role: $("fRol").value || null }));
-    $("fAdd").onclick = hacer(async () => {
-      const x = todos.find((y) => y.id !== m.id && `${nom(y)} · ${y.identification}` === $("fFam").value);
-      if (!x) throw new Error("Elige una persona de la lista.");
-      if (x.family_id && x.family_id !== m.family_id && m.family_id) throw new Error("Esa persona ya está en otra familia. Sácala primero.");
-      const fid = m.family_id || x.family_id || crypto.randomUUID(), rol = $("fFamRol").value;
-      for (const p of [m, x]) if (!(await window.ipucCtx.supabase.rpc("puedo_editar", { p_id: p.id })).data) throw new Error("No tienes permiso para editar a " + nom(p));
-      await guardar(m, { family_id: fid });
-      await guardar(x, { family_id: fid, family_role: rol });
-    });
-    if ($("fDel")) $("fDel").onclick = hacer(() => guardar(m, { family_id: null, family_role: null }));
-    $("fBody").querySelectorAll("[data-ver]").forEach((b) => b.onclick = () => ficha(todos.find((x) => x.id === b.dataset.ver)));
-    $("fCarta").onclick = () => carta(m, $("fTipo").value);
+    $("fBody").innerHTML = `<h2>${TIT[pant]}</h2><h3>${esc(nom(m))}</h3><div id="fCont"></div>`;
+    const c = $("fCont");
+    const hacer = async (fn) => { try { info("Guardando…"); await fn(); ficha(m); info("Guardado."); } catch (e) { info(e.message); } };
+    const roles = (v) => `<option value="">Elige una opción</option>` + opts(v && !ROLES.includes(v) ? [v, ...ROLES] : ROLES, v);
+    if (pant === "estado") {
+      c.innerHTML = `<select id="fEst">${opts(ESTADOS, m.estado)}</select><input id="fNota" placeholder="Nota (ej. iglesia a la que se trasladó)" value="${esc(m.estado_nota)}"><button class="p" id="fSave">Guardar estado</button>`;
+      $("fSave").onclick = () => hacer(() => guardar(m, { estado: $("fEst").value, estado_nota: $("fNota").value.trim() || null }));
+    } else if (pant === "familia") {
+      const fam = m.family_id ? [m, ...todos.filter((x) => x.family_id === m.family_id && x.id !== m.id)] : [m];
+      c.innerHTML = `<p>Indica qué es cada persona dentro de su casa. Ejemplo: Carlos es "Papá o esposo" y Ana es "Hija".</p>` +
+        fam.map((x) => `<label>¿Qué es ${esc(nom(x))} en el hogar?<select data-rol="${x.id}">${roles(x.family_role)}</select></label>`).join("") +
+        `<h3>Agregar un familiar</h3><div id="fBus"></div><div id="fNuevo"></div>${m.family_id ? `<button id="fDel">Sacar a ${esc(m.first_names)} de esta familia</button>` : ""}`;
+      c.querySelectorAll("[data-rol]").forEach((s) => s.onchange = () => hacer(() => guardar(todos.find((x) => x.id === s.dataset.rol), { family_role: s.value || null })));
+      buscador($("fBus"), todos.filter((x) => !fam.includes(x)), (x) => {
+        $("fNuevo").innerHTML = `<label>¿Qué es ${esc(nom(x))} en el hogar?<select id="fFamRol">${roles()}</select></label><button class="p" id="fAdd">Agregar a la familia</button>`;
+        $("fAdd").onclick = () => hacer(async () => {
+          const rol = $("fFamRol").value;
+          if (!rol) throw new Error("Elige qué es en el hogar.");
+          if (x.family_id && m.family_id) throw new Error("Esa persona ya está en otra familia. Sácala primero.");
+          for (const p of [m, x]) if (!(await window.ipucCtx.supabase.rpc("puedo_editar", { p_id: p.id })).data) throw new Error("No tienes permiso para editar a " + nom(p));
+          const fid = m.family_id || x.family_id || crypto.randomUUID();
+          await guardar(m, { family_id: fid });
+          await guardar(x, { family_id: fid, family_role: rol });
+        });
+        $("fNuevo").scrollIntoView({ block: "center" });
+      });
+      if ($("fDel")) $("fDel").onclick = () => hacer(() => guardar(m, { family_id: null, family_role: null }));
+    } else {
+      c.innerHTML = `<select id="fTipo">${Object.entries(CARTAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="p" id="fCarta">Preparar documento</button><div id="fDoc"></div>`;
+      $("fCarta").onclick = () => carta(m, $("fTipo").value);
+    }
     $("fPan").scrollTop = 0;
   }
 
@@ -153,12 +202,24 @@
     };
   }
 
-  // Entrada "Gestión" en el menú del perfil
+  // Cada función tiene su propia entrada en el menú del perfil
   (function menu() {
     const c = document.querySelector("#kUser .card2");
     if (!c) return void setTimeout(menu, 500);
-    const b = document.createElement("button"), salir = c.querySelector('[data-k="btnLogout"]');
-    b.type = "button"; b.dataset.k = "fOpen"; b.textContent = "Gestión de miembros";
-    if (salir) { b.className = salir.className; salir.before(b); } else c.append(b);
+    const salir = c.querySelector('[data-k="btnLogout"]');
+    const poner = (p) => {
+      const oculto = document.createElement("button"), b = document.createElement("button");
+      oculto.id = "f_" + p; oculto.hidden = true; oculto.onclick = () => abrir(p); document.body.append(oculto);
+      b.type = "button"; b.dataset.k = "f_" + p; b.textContent = TIT[p];
+      if (salir) { b.className = salir.className; salir.before(b); } else c.append(b);
+    };
+    ["estado", "familia", "cartas", "informe"].forEach(poner);
+    // Optimizar solo para el superadministrador
+    const sb = window.ipucCtx.supabase;
+    let puesto = false;
+    sb.auth.onAuthStateChange((ev, ses) => setTimeout(async () => {
+      if (!ses || puesto || (await sb.rpc("es_super")).data !== true) return;
+      if (!puesto) { puesto = true; poner("optimizar"); }
+    }, 0));
   })();
 })();
