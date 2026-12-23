@@ -576,19 +576,26 @@ input[type="file"]::-webkit-file-upload-button{
     if (!box) { box = document.createElement("div"); box.id = "au"; document.body.appendChild(box); }
     view = v;
     const [h, p, fields, ok, links] = VIEWS[v];
-    box.innerHTML = `${css}<form><h1>${h}</h1><p>${p}</p>${fields}<div id="auMsg" role="status"></div><button class="p">${ok}</button>${links}</form>`;
+    box.innerHTML = `${css}<form><h1>${h}</h1><p>${p}</p>${fields}<div id="auMsg" role="status"></div><button type="button" class="p">${ok}</button>${links}</form>`;
     msg(note);
     eyes();
     box.querySelectorAll("[data-to]").forEach((b) => b.onclick = () => show(b.dataset.to));
-    box.querySelector("form").onsubmit = submit;
+    const form = box.querySelector("form");
+    form.onsubmit = (e) => e.preventDefault();
+    form.querySelector(".p").onclick = (e) => { if (e.isTrusted && form.reportValidity()) submit({ preventDefault() {}, target: form }); };
   }
-  // Botón para ver u ocultar cada contraseña
+  // Ojito dentro de cada campo de contraseña
+  const ICON = (tachado) => `<svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>${tachado ? '<path d="M4 4l16 16"/>' : ""}</svg>`;
   function eyes() {
     box.querySelectorAll("input[type=password]").forEach((i) => {
-      const b = document.createElement("button");
-      b.type = "button"; b.className = "l"; b.textContent = "Mostrar contraseña"; b.style.alignSelf = "flex-end";
-      b.onclick = () => { const ver = i.type === "password"; i.type = ver ? "text" : "password"; b.textContent = ver ? "Ocultar contraseña" : "Mostrar contraseña"; };
-      i.closest("label").after(b);
+      const wrap = document.createElement("span"), b = document.createElement("button");
+      wrap.style.cssText = "position:relative;display:flex;flex-direction:column";
+      i.style.paddingRight = "50px";
+      b.type = "button";
+      b.style.cssText = "position:absolute;right:2px;top:0;bottom:0;width:46px;padding:0;display:flex;align-items:center;justify-content:center;background:none;color:#9aa4c0";
+      const paint = () => { const ver = i.type === "text"; b.innerHTML = ICON(ver); b.setAttribute("aria-label", ver ? "Ocultar contraseña" : "Mostrar contraseña"); };
+      b.onclick = () => { i.type = i.type === "password" ? "text" : "password"; paint(); };
+      i.before(wrap); wrap.append(i, b); paint();
     });
   }
   const limit = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("tiempo")), 15000))]);
