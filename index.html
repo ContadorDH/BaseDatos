@@ -2954,6 +2954,29 @@ function viewInviteForm(inviteToken){
     return draft;
   }
 
+  // Identificador de este celular (un envío por celular con cada enlace)
+  let deviceId = "";
+  try { deviceId = localStorage.getItem("ipuc_device") || ""; } catch {}
+  if (!deviceId){
+    deviceId = Array.from(crypto.getRandomValues(new Uint8Array(16))).map(b=>b.toString(16).padStart(2,"0")).join("");
+    try { localStorage.setItem("ipuc_device", deviceId); } catch {}
+  }
+
+  function cerrarFormulario(texto){
+    node.querySelector(".card").innerHTML = `<div style="font-weight:900;font-size:18px;">Formulario de registro</div><p>${texto}</p>`;
+  }
+  const MENSAJES = {
+    usado: "Este celular ya envió su información con este enlace. ¡Gracias!",
+    invalido: "El enlace no es válido o ya venció. Pide uno nuevo."
+  };
+  async function estadoInvitacion(){
+    const { data, error } = await supabase.rpc("estado_invitacion", { p_token: inviteToken, p_device: deviceId });
+    if (error) throw new Error(error.message);
+    if (MENSAJES[data]) cerrarFormulario(MENSAJES[data]);
+    return data;
+  }
+  estadoInvitacion().catch(e => console.warn(e));
+
   // Enviar
   $("#btnInviteSubmit").addEventListener("click", async ()=>{
     try{
@@ -2976,11 +2999,18 @@ function viewInviteForm(inviteToken){
         return;
       }
 
-      // ✅ Subir foto igual que la app (si envían foto)
-      const prefix = (m.identification || "unknown").trim() || "unknown";
+      // No subir nada si este celular ya envió o el enlace venció
+      if ((await estadoInvitacion()) !== "ok") return;
+
+      // ✅ Subir foto comprimida, en la carpeta de este enlace
       let photo = { path: null, url: null };
       if (m.photo_file){
-        photo = await uploadFile("member-photos", m.photo_file, prefix);
+        const file = await window.ipucCompress(m.photo_file, 1000, 0.8);
+        const ext = (String(file.name||"").split(".").pop() || "jpg").toLowerCase().replace(/[^a-z0-9]/g,"") || "jpg";
+        const path = `invite/${inviteToken}/${Date.now()}_${deviceId.slice(0,8)}.${ext}`;
+        const { error: upErr } = await supabase.storage.from("member-photos").upload(path, file);
+        if (upErr) throw new Error("No se pudo subir la foto: " + upErr.message);
+        photo = { path, url: supabase.storage.from("member-photos").getPublicUrl(path).data.publicUrl };
       }
 
       // Payload COMPLETO (mismo que saveMember)
@@ -3013,18 +3043,9 @@ function viewInviteForm(inviteToken){
         photo_url: photo.url,
       };
 
-      // ✅ Endpoint correcto
-      const res = await fetch(`${SUPABASE_URL}/functions/v1/submit-member-invit`, {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "apikey": SUPABASE_ANON_KEY,
-        },
-        body: JSON.stringify({ inviteToken, payload })
-      });
-
-      const data = await res.json().catch(()=> ({}));
-      if (!res.ok) throw new Error(data?.error || data?.message || `HTTP ${res.status}`);
+      // Guardar con la función SQL de Supabase
+      const { error } = await supabase.rpc("enviar_formulario", { p_token: inviteToken, p_device: deviceId, p_payload: payload });
+      if (error) throw new Error(error.message);
 
       toast("✅ Enviado correctamente. ¡Gracias!", "success");
       clearInviteFromUrl();
