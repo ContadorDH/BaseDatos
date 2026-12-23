@@ -709,22 +709,86 @@ input[type="file"]::-webkit-file-upload-button{
     finally { btn.disabled = false; }
   }
 
+  // ===== Caché en el celular (para gastar menos egreso de Supabase) =====
+  const realFetch = window.fetch.bind(window);
+  const files = new Map();
+  let ver = null, verAt = 0, verJob = null;
+  const wipe = async () => {
+    files.clear(); verAt = 0;
+    try { await Promise.all([caches.delete("kabod-data"), caches.delete("kabod-files")]); } catch {}
+  };
+  // Pregunta solo un número: cambia cuando se modifica algo en la tabla members
+  function dataVersion(origin, h) {
+    if (Date.now() - verAt < 30000) return Promise.resolve(ver);
+    verJob ||= (async () => {
+      try {
+        const r = await realFetch(origin + "/rest/v1/data_version?select=v&id=eq.1", { cache: "no-store", headers: { apikey: h.get("apikey"), Authorization: h.get("authorization") } });
+        ver = r.ok ? String((await r.json())[0]?.v ?? "") || null : null;
+      } catch { ver = "offline"; }
+      verAt = Date.now(); verJob = null;
+      return ver;
+    })();
+    return verJob;
+  }
+  window.fetch = async (input, init = {}) => {
+    const url = String(input?.url || input);
+    const method = String(init.method || input?.method || "GET").toUpperCase();
+    if (!url.includes("/rest/v1/")) return realFetch(input, init);
+    if (method !== "GET" && method !== "HEAD") { try { return await realFetch(input, init); } finally { verAt = 0; } }
+    if (method !== "GET" || !url.includes("/rest/v1/members")) return realFetch(input, init);
+    const h = new Headers(init.headers || input?.headers);
+    const v = await dataVersion(new URL(url).origin, h);
+    let store = null;
+    try { if (v) store = await caches.open("kabod-data"); } catch {}
+    if (!store) return realFetch(input, init); // sin control de versión no se guarda nada
+    const key = new URL(url);
+    key.searchParams.set("__k", [h.get("accept"), h.get("prefer"), h.get("range")].join("|"));
+    const hit = await store.match(key.href);
+    if (hit && (v === "offline" || hit.headers.get("x-kv") === v)) return hit;
+    const res = await realFetch(input, init);
+    if (res.ok && v !== "offline") {
+      const head = new Headers(res.headers); head.set("x-kv", v);
+      try { await store.put(key.href, new Response(await res.clone().blob(), { status: 200, headers: head })); } catch {}
+    }
+    return res;
+  };
+  // Fotos y documentos: se descargan una sola vez (cada archivo nuevo trae un nombre nuevo)
+  function file(url) {
+    const m = String(url).match(RE); if (!m) return Promise.resolve(null);
+    const id = m[1] + "/" + m[2];
+    if (!files.has(id)) files.set(id, (async () => {
+      const key = location.origin + "/__kfile/" + id;
+      let store = null; try { store = await caches.open("kabod-files"); } catch {}
+      let res = store && await store.match(key);
+      if (!res) {
+        res = await realFetch(String(url).includes("/object/sign/") ? url : await sign(url));
+        if (!res.ok) throw new Error("HTTP " + res.status);
+        try { await store?.put(key, res.clone()); } catch {}
+      }
+      const blob = await res.blob();
+      return { url: URL.createObjectURL(blob), blob, name: decodeURIComponent(m[2].split("/").pop()) };
+    })().catch((e) => { files.delete(id); throw e; }));
+    return files.get(id);
+  }
+
   // Fotos y documentos privados: cambia enlaces públicos por enlaces temporales
-  const RE = /\/storage\/v1\/object\/public\/(member-photos|member-docs)\/([^?]+)/;
+  const RE = /\/storage\/v1\/object\/(?:public|sign)\/(member-photos|member-docs)\/([^?]+)/;
   async function sign(url) {
-    const m = String(url).match(RE); if (!m) return url;
+    const m = String(url).match(RE); if (!m || String(url).includes("/object/sign/")) return url;
     const { data } = await sb.storage.from(m[1]).createSignedUrl(decodeURIComponent(m[2]), 3600);
     return data?.signedUrl || url;
   }
   const fix = (el) => {
     const a = el.tagName === "IMG" ? "src" : "href", u = el.getAttribute(a);
-    if (u && RE.test(u)) sign(u).then((s) => { if (s !== u && el.getAttribute(a) === u) el.setAttribute(a, s); });
+    if (!u || !RE.test(u)) return;
+    if (a === "src") return void file(u).then((f) => { if (f && el.getAttribute(a) === u) el.setAttribute(a, f.url); }).catch(() => {});
+    sign(u).then((s) => { if (s !== u && el.getAttribute(a) === u) el.setAttribute(a, s); });
   };
 
   window.ipucAuth = {
     init(client, after) {
       sb = client; onIn = after;
-      sb.auth.onAuthStateChange((ev) => { if (ev === "PASSWORD_RECOVERY") setTimeout(() => show("reset")); });
+      sb.auth.onAuthStateChange((ev) => { if (ev === "SIGNED_OUT") wipe(); if (ev === "PASSWORD_RECOVERY") setTimeout(() => show("reset")); });
       new MutationObserver((list) => list.forEach((r) => {
         if (r.type === "attributes") return fix(r.target);
         r.addedNodes.forEach((n) => { if (n.matches?.("img,a")) fix(n); n.querySelectorAll?.("img,a").forEach(fix); });
@@ -737,11 +801,12 @@ input[type="file"]::-webkit-file-upload-button{
         return w;
       };
     },
-    show, hide, isReset: () => view === "reset",
+    show, hide, isReset: () => view === "reset", file,
     async logout() {
       localStorage.setItem(OUT, "1");
       try { await limit(sb.auth.signOut({ scope: "local" })); } catch (e) { console.warn(e); }
       forget();
+      await wipe(); // no dejar datos en el celular
     },
   };
 })();
@@ -3245,6 +3310,40 @@ html body #xPan .m .kAct{display:flex;flex-direction:column;align-items:center;j
 html body #xPan .m .kAct .kIc{width:22px;height:22px;color:var(--accent)}
 html body #xPan .m .kWa{background:#25d3661c!important;border-color:#25d36650!important}
 html body #xPan .m .kWa .kIc{color:#25d366}
+/* Lista: tres iconos y buscador fijos */
+html body #xPan,html body #xPan>*{transform:none!important;filter:none!important;backdrop-filter:none!important}
+#kBar{pointer-events:none;background:none;white-space:nowrap}
+#kBar span{overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 236px)}
+html[data-k]:not([data-k=home]) body #xPan{padding-top:calc(130px + var(--st))!important}
+html[data-k]:not([data-k=home]) body #xPan.kNoFind{padding-top:calc(68px + var(--st))!important}
+html body #xPan::before{content:"";position:fixed;z-index:4;left:0;right:0;top:0;height:calc(58px + var(--st));background:var(--bg)}
+html body #xPan:not(.kNoFind)::before{height:calc(122px + var(--st))}
+html body #xPan #xT1,html body #xPan #xT2,html body #xPan select.kCat{position:fixed!important;z-index:5;top:calc(7px + var(--st));width:44px!important;height:44px;min-height:44px;margin:0;padding:0!important;border-radius:14px;flex:none;font-size:0!important}
+html body #xPan #xT1{right:112px}
+html body #xPan #xT2{right:62px}
+#xPan #xT1 .kIc,#xPan #xT2 .kIc{width:22px;height:22px}
+html body #xPan select.kCat{right:12px;appearance:none;-webkit-appearance:none;color:transparent!important;font-size:16px!important;cursor:pointer;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c8aad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16l-6 7v6l-4 2v-8z'/%3E%3C/svg%3E") center/22px no-repeat!important}
+html body #xPan select.kCat.kOn{border-color:var(--accent)!important;box-shadow:0 0 0 2px var(--accent)}
+#xPan select.kCat option{color:var(--text);background:var(--card)}
+html body #xPan input.kSearch{position:fixed!important;z-index:5;left:12px;right:12px;top:calc(62px + var(--st));width:calc(100% - 24px)!important}
+/* Visor de documentos */
+#kDoc{position:fixed;inset:0;z-index:980;display:none;flex-direction:column;gap:12px;padding:calc(12px + var(--st)) 14px calc(14px + var(--sb));background:var(--bg);color:var(--text);font-family:system-ui,sans-serif}
+#kDoc.on{display:flex;animation:kFade .2s ease-out}
+#kDoc .hd{display:flex;align-items:center;gap:12px}
+#kDoc .hd .kAv{position:relative;flex:0 0 52px;width:52px;height:52px;border-radius:50%;padding:2px;background:linear-gradient(145deg,#5b8cff,#2dd4bf)}
+#kDoc .kAv span,#kDoc .kAv img{position:absolute;inset:2px;width:48px;height:48px;border-radius:50%}
+#kDoc .kAv span{display:grid;place-items:center;background:var(--card);font-weight:800}
+#kDoc .kAv img{object-fit:cover}
+#kDoc .who{flex:1;min-width:0;line-height:1.35}
+#kDoc .who b{display:block;font-size:17px}
+#kDoc .who small{color:var(--muted);font-size:13px}
+#kDoc button{font:600 15px system-ui;cursor:pointer;color:var(--text);border:1px solid var(--border);background:var(--soft);border-radius:14px;min-height:48px}
+#kDoc .x{width:44px;min-height:44px;flex:0 0 44px;font-size:20px}
+#kDoc .view{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;background:var(--card);border:1px solid var(--border);border-radius:22px;padding:10px;text-align:center;color:var(--muted)}
+#kDoc .view img{max-width:100%;max-height:100%;width:100%;height:100%;object-fit:contain;border-radius:14px}
+#kDoc .ft{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+#kDoc .ft .main{background:var(--accent);border-color:var(--accent);color:#fff}
+#kDoc .ft button:disabled{opacity:.5}
 /* Confirmaciones con el tema de la app */
 html body #confirmContenedor .aviso{width:340px;padding:24px 20px;border-radius:24px;box-shadow:0 24px 60px #0008!important}
 #confirmContenedor h3{margin:0;font-size:20px}
@@ -3365,7 +3464,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
 
   function apply(k) {
     screen = k; panelSeen = false; root.dataset.k = k;
-    root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on");
+    root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on"); closeDoc();
     tap("xX");
     if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); decorate(); loadPhotos(); }
     else scrollTo(0, 0);
@@ -3382,6 +3481,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     if (open("avisoContenedor")) { tap("avisoAceptar"); return true; }
     if (open("confirmContenedor")) { tap("confirmNo"); return true; }
     if (open("cumplePwaContenedor")) { tap("btnCumplePwaClose"); return true; }
+    if (doc.classList.contains("on")) { closeDoc(); return true; }
     if (user.classList.contains("on")) { user.classList.remove("on"); return true; }
     if (menu.style.display === "flex") { menu.style.display = "none"; return true; }
     if (root.classList.contains("k-search")) { root.classList.remove("k-search"); return true; }
@@ -3469,9 +3569,16 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
   function decorate() {
     const panel = document.getElementById("xPan"); if (!panel) return;
     const title = screen === "cake" ? "Cumpleaños" : "Miembros";
-    if (bar.textContent !== title) bar.textContent = title;
+    const cat = [...panel.querySelectorAll("select")].find((s) => /^todos/i.test(s.options[0]?.text.trim() || ""));
+    const search = panel.querySelector('input[placeholder*="édula"]');
+    cat?.classList.toggle("kCat", true); cat?.setAttribute("aria-label", "Categoría"); cat?.classList.toggle("kOn", cat.selectedIndex > 0);
+    search?.classList.toggle("kSearch", true);
+    panel.classList.toggle("kNoFind", !search || !search.getClientRects().length);
+    const name = screen !== "cake" && cat && cat.selectedIndex > 0 ? cat.options[cat.selectedIndex].text : title;
+    if (bar.textContent !== name) bar.innerHTML = "<span></span>", bar.firstChild.textContent = name;
     [["xT1", ICONS.search], ["xT2", ICONS.cake]].forEach(([id, ic]) => {
       const b = document.getElementById(id);
+      b?.setAttribute("aria-label", id === "xT1" ? "Búsqueda" : "Cumpleaños");
       if (b && !b.querySelector(".kIc")) b.insertAdjacentHTML("afterbegin", ic);
     });
     panel.querySelectorAll(".m").forEach((card) => {
@@ -3507,10 +3614,94 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
       const url = ids.map((i) => photos.get(i)).find(Boolean) || photos.get(av.dataset.name);
       if (!url) return;
       const img = document.createElement("img");
-      img.alt = ""; img.onload = () => { img.style.opacity = 1; }; img.src = url;
+      img.alt = ""; img.onload = () => { img.style.opacity = 1; };
+      window.ipucAuth.file(url).then((f) => { img.src = f ? f.url : url; }).catch(() => {});
       av.append(img);
     });
   }
+
+  // ===== Visor de documentos =====
+  const doc = document.createElement("div"); doc.id = "kDoc";
+  doc.setAttribute("role", "dialog"); doc.setAttribute("aria-label", "Documento");
+  doc.innerHTML = `<div class="hd"><div class="kAv"></div><div class="who"><b></b><small></small></div><button type="button" class="x" aria-label="Cerrar">✕</button></div>
+    <div class="view"></div><div class="ft"><button type="button" class="share">Compartir</button><button type="button" class="main">Descargar</button></div>`;
+  document.body.append(doc);
+  const $d = (s) => doc.querySelector(s);
+  let current = null, waiting = 0, hooked = false;
+  const closeDoc = () => { doc.classList.remove("on"); waiting = 0; current = null; };
+
+  async function showDoc(url) {
+    const turn = waiting; waiting = 0;
+    try {
+      let f = await window.ipucAuth.file(url);
+      if (!f) {
+        const blob = await (await fetch(url)).blob();
+        f = { blob, url: URL.createObjectURL(blob), name: "documento" };
+      }
+      if (!doc.classList.contains("on") || turn !== doc.turn) return;
+      current = f;
+      const view = $d(".view"); view.textContent = "";
+      if (f.blob.type.startsWith("image/") || /\.(jpe?g|png|webp|gif)/i.test(f.name)) {
+        const img = document.createElement("img"); img.alt = "Documento"; img.src = f.url; view.append(img);
+      } else view.innerHTML = "<div>📄<br><br>Documento listo.<br>Toque «Descargar» para abrirlo.</div>";
+      doc.querySelectorAll(".ft button").forEach((b) => { b.disabled = false; });
+    } catch (e) {
+      console.warn("documento:", e);
+      $d(".view").textContent = "No se pudo abrir el documento. Revise la conexión e intente de nuevo.";
+    }
+  }
+
+  function openDoc(card) {
+    const who = card.querySelector(".kWho"), name = (who?.querySelector("b,strong,h3,h4") || who?.firstElementChild)?.textContent.trim() || "Documento";
+    $d(".who b").textContent = name;
+    $d(".who small").textContent = (who?.textContent || "").replace(name, "").trim();
+    const av = card.querySelector(".kAv");
+    $d(".hd .kAv").innerHTML = av ? av.innerHTML : "";
+    $d(".hd .kAv img")?.style.setProperty("opacity", "1");
+    $d(".view").textContent = "Cargando documento…";
+    doc.querySelectorAll(".ft button").forEach((b) => { b.disabled = true; });
+    current = null; waiting = doc.turn = Date.now();
+    doc.classList.add("on");
+    const turn = waiting;
+    setTimeout(() => { if (waiting === turn) $d(".view").textContent = "No se recibió el documento. Intente de nuevo."; }, 12000);
+  }
+
+  // extras.js abre el documento en otra pestaña: aquí se captura y se muestra dentro de la app
+  function hook() {
+    if (hooked) return; hooked = true;
+    const prevOpen = window.open;
+    window.open = (u, ...rest) => {
+      if (!waiting || Date.now() - waiting > 12000) return prevOpen(u, ...rest);
+      if (u && u !== "about:blank") { showDoc(String(u)); return null; }
+      const set = (v) => showDoc(String(v));
+      const loc = { set href(v) { set(v); }, assign: set, replace: set };
+      return { get location() { return loc; }, set location(v) { set(v); }, close() {}, focus() {}, closed: false };
+    };
+    const prevClick = HTMLAnchorElement.prototype.click;
+    HTMLAnchorElement.prototype.click = function () {
+      if (waiting && this.href) return void showDoc(this.href);
+      return prevClick.call(this);
+    };
+  }
+  document.addEventListener("click", (e) => {
+    const b = e.target.closest("#xPan .kAct");
+    if (!b || !/^ver /i.test(b.textContent.trim())) return;
+    hook(); openDoc(b.closest(".m"));
+    const link = b.closest("a[href]");
+    if (link) { e.preventDefault(); e.stopPropagation(); showDoc(link.href); }
+  }, true);
+
+  $d(".x").onclick = closeDoc;
+  $d(".main").onclick = () => {
+    if (!current) return;
+    const a = document.createElement("a"); a.href = current.url; a.download = current.name; a.click();
+  };
+  $d(".share").onclick = async () => {
+    if (!current) return;
+    const data = { files: [new File([current.blob], current.name, { type: current.blob.type })] };
+    if (!navigator.canShare?.(data)) return $d(".main").click();
+    try { await navigator.share(data); } catch {}
+  };
 
   // Cambiar de pestaña dentro de la lista actualiza el título
   document.addEventListener("click", (e) => {
