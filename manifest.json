@@ -1,6 +1,6 @@
 {
-  "name": "kABOD · bASEd",
-  "short_name": "Kabod BaseD",
+  "name": "Kabod Base de Datos",
+  "short_name": "Kabod",
   "start_url": "./index.html",
   "scope": "./",
   "display": "standalone",
@@ -19,4 +19,4 @@
       "type": "image/png"
     }
   ]
-} 
+}
