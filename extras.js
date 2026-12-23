@@ -195,7 +195,7 @@
   };
 
   async function borrarDoc(m) {
-    if (!confirm(`¿Borrar el documento de ${nombre(m)}? No se puede deshacer.`)) return;
+    if (!await window.ipucCtx.confirmar(`¿Borrar el documento de ${nombre(m)}? No se puede deshacer.`, "Eliminar documento")) return;
     const { supabase } = window.ipucCtx, antes = m.id_document_path;
     const r = await supabase.from("members").update({ id_document_path: null, id_document_url: null }).eq("id", m.id).select().single();
     if (r.error) return void ($("xInfo").textContent = "No tienes permiso o no se pudo borrar.");

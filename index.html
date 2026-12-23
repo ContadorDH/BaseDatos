@@ -942,7 +942,7 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     const app = document.getElementById("app");
 
     // ===== UI helpers =====
-window.ipucCtx = { supabase, requireAuth: (o) => requireAuth(o) };
+window.ipucCtx = { supabase, confirmar: confirmarHTML, requireAuth: (o) => requireAuth(o) };
 
 // Abre la ficha de un miembro desde la lista o los cumpleaños
 window.ipucCtx.openMember = (m) => {
@@ -1313,7 +1313,7 @@ async function sendBirthdayPushNow(){
         const btnNo = document.getElementById("confirmNo");
         const btnSi = document.getElementById("confirmSi");
         btnSi.textContent = textoSi;
-        cont.classList.toggle("salir", textoSi !== "Eliminar");
+        cont.classList.toggle("salir", titulo.toLowerCase().includes("sesión"));
 
         tEl.textContent = titulo || "Confirmar";
         mEl.textContent = mensaje || "";
@@ -3362,8 +3362,8 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
-<script src="./extras.js?v=5" defer></script>
-<script src="./funciones.js?v=2" defer></script>
+<script src="./extras.js?v=6" defer></script>
+<script src="./funciones.js?v=3" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}
@@ -3703,6 +3703,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
   user.onclick = (e) => {
     const k = e.target.closest("button")?.dataset.k;
     if (e.target !== user && !k) return;
+    if (k?.startsWith("f_")) return tap(k);
     user.classList.remove("on");
     if (k === "theme") setT(t === "dark" ? "light" : "dark");
     else if (k) tap(k);
@@ -3739,12 +3740,13 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
     return false;
   }
   function goBack() {
+    if (history.state?.gestion) return history.back();
     if (screen === "home" && !history.state?.capa) closeTop();
     else history.back();
   }
   // Una ventana abierta desde el inicio necesita su propio paso, para que "atrás" la cierre sin salir
   function guardLayer() {
-    if (screen !== "home" || history.state?.capa || history.state?.adm) return;
+    if (history.state?.gestion || screen !== "home" || history.state?.capa || history.state?.adm) return;
     const shown = ["avisoContenedor", "confirmContenedor", "cumplePwaContenedor"].some((id) => document.getElementById(id)?.classList.contains("mostrar"))
       || [user, sheet, doc].some((el) => el.classList.contains("on")) || menu.style.display === "flex";
     if (shown) history.pushState({ k: "home", capa: 1 }, "");
@@ -3754,7 +3756,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
   root.dataset.k = "home";
   addEventListener("popstate", (e) => {
     lastPop = Date.now();
-    if (window.kGestionAtras?.()) { history.pushState(e.state, ""); return; }
+    if (window.kGestionAtras?.(e.state)) return;
     if (window.kAdminAtras?.(e)) return;
     if (document.getElementById("au")) return;
     if (closeTop()) { if (screen !== "home") history.pushState({ k: screen }, ""); return; }

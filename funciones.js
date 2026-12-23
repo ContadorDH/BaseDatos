@@ -5,27 +5,64 @@
   const esc = (t) => String(t ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
   const nom = (m) => `${m.first_names || ""} ${m.last_names || ""}`.trim();
   const ESTADOS = ["activo", "inactivo", "trasladado", "fallecido"];
-  const ROLES = ["Papá o esposo", "Mamá o esposa", "Hijo", "Hija", "Abuelo o abuela", "Otro familiar"];
+  const ROLES = ["Papá", "Mamá", "Esposo", "Esposa", "Hijo", "Hija", "Abuelo", "Abuela", "Nieto", "Nieta", "Hermano", "Hermana", "Otro familiar"];
   const CARTAS = { membresia: "Certificado de membresía", traslado: "Carta de traslado", bautismo: "Certificado de bautismo" };
-  const opts = (l, v) => l.map((o) => `<option ${o === v ? "selected" : ""}>${o}</option>`).join("");
+  const opts = (l, v) => l.map((o) => `<option ${o === v ? "selected" : ""}>${esc(o)}</option>`).join("");
   const largo = (f) => f ? new Date(f + "T12:00").toLocaleDateString("es-CO", { dateStyle: "long" }) : "";
   const hoy = () => new Date().toLocaleDateString("en-CA");
   let todos = [], sel = null;
 
   document.head.insertAdjacentHTML("beforeend", `<style>
-  #fPan{position:fixed;inset:0;z-index:955;display:none;overflow:auto;background:var(--bg);color:var(--text);padding:calc(14px + env(safe-area-inset-top)) 16px 40px}
+  #fPan{position:fixed;inset:0;z-index:990;overscroll-behavior:contain;font-family:system-ui;display:none;overflow:auto;background:var(--bg);color:var(--text);padding:calc(14px + env(safe-area-inset-top)) 16px 40px}
   #fPan>*{max-width:560px;margin:0 auto 10px}
   #fPan input,#fPan select,#fPan textarea,#fPan button{font:inherit;font-size:16px;width:100%;box-sizing:border-box;padding:12px;border-radius:14px;border:1px solid var(--border);background:var(--card);color:var(--text);margin-bottom:8px}
   #fPan .p{background:var(--accent);color:#fff;border:0;font-weight:700}
   #fPan h2,#fPan h3{margin:8px 0}
+  #fBody{padding:18px;background:var(--card);border:1px solid var(--border);border-radius:20px;overflow-wrap:anywhere}
+  #fPan h2{font-size:22px;margin:0 0 18px}
+  #fPan h3{font-size:17px;margin:14px 0}
+  #fPan p,#fPan small{color:var(--muted);line-height:1.5}
+  #fPan label{font-size:15px;font-weight:600;color:var(--text)}
+  #fPan select{margin-top:6px;font-weight:400}
+  #fPan option{background:var(--card);color:var(--text)}
+  #fPan button{cursor:pointer}
+  #fPan button[data-id]{display:grid;gap:4px;text-align:left;font-weight:600;overflow-wrap:anywhere}
+  #fPan button[data-id]:hover,#fPan button[data-id]:active{background:var(--soft);border-color:var(--accent)}
+  #fPan :focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  #fPan #fDel{color:var(--danger);margin-top:16px}
+  #fPan>div:first-child{position:sticky;top:0;background:var(--bg);z-index:1}
+  #fPan #fBack{text-align:left;color:var(--accent);font-weight:700}
+  #fPan [hidden]{display:none}
   </style>`);
-  document.body.insertAdjacentHTML("beforeend", `<div id="fPan"><div><button id="fBack">← Volver</button></div><div id="fBody"></div><p id="fInfo"></p></div>`);
+  document.body.insertAdjacentHTML("beforeend", `<div id="fPan"><div><button id="fBack">← Volver</button></div><div id="fBody"></div><p id="fInfo" role="status"></p></div>`);
   const info = (t) => $("fInfo").textContent = t;
-  const cerrar = () => $("fPan").style.display = "none";
-  const atras = () => sel ? inicio() : cerrar();
-  window.kGestionAtras = () => { if ($("fPan").style.display !== "block") return false; atras(); return true; };
-  $("fBack").onclick = atras;
-  ["touchstart", "touchend"].forEach((ev) => $("fPan").addEventListener(ev, (e) => e.stopPropagation(), { passive: true }));
+  // Cada paso conserva la vista anterior y consume una entrada al volver.
+  const pasos = [];
+  let sesion = 0, comprimiendo = false;
+  function paso(volver) {
+    pasos.push(volver);
+    history.pushState({ k: "home", gestion: pasos.length, sesion }, "");
+  }
+  window.kGestionAtras = (estado) => {
+    if (!pasos.length) return false;
+    const nivel = estado?.sesion === sesion ? estado.gestion : 0;
+    while (pasos.length > nivel) pasos.pop()();
+    return true;
+  };
+  $("fBack").onclick = () => history.back();
+  async function confirmar(mensaje, titulo, accion) {
+    let cancelado = false, continuar;
+    const regreso = new Promise(resolve => continuar = resolve);
+    paso(() => {
+      cancelado = $("confirmContenedor").classList.contains("mostrar");
+      if (cancelado) $("confirmNo").click();
+      continuar();
+    });
+    const ok = await window.ipucCtx.confirmar(mensaje, titulo, accion);
+    if (!cancelado) history.back();
+    await regreso;
+    return ok && !cancelado;
+  }
 
   const plano = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
   const TIT = { estado: "Estado del miembro", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", optimizar: "Optimizar archivos" };
@@ -33,24 +70,40 @@
   async function abrir(p) {
     const { supabase, requireAuth } = window.ipucCtx;
     if ((await requireAuth()) === false) return;
+    if (pasos.length || !$("kUser").classList.contains("on")) return;
+    const actual = ++sesion;
+    $("kUser").inert = true;
+    paso(() => {
+      $("kUser").inert = false;
+      $("fPan").style.display = "none";
+      $("fBody").replaceChildren();
+      sel = null;
+    });
     pant = p; sel = null;
     $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
     const r = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
+    if (!pasos.length || sesion !== actual) return;
     if (r.error) return info("No se pudo cargar: " + r.error.message);
     todos = r.data; inicio();
   }
   // Buscador: filtra mientras se escribe y se elige tocando el nombre
   function buscador(caja, lista, elegir) {
-    caja.innerHTML = `<input type="search" placeholder="Escribe nombre o cédula"><div></div>`;
+    caja.innerHTML = `<input type="search" aria-label="Buscar por nombre o cédula" placeholder="Buscar por nombre o cédula" autocomplete="off"><div aria-live="polite"></div>`;
     const [q, res] = caja.children;
-    const ver = () => {
-      const l = lista.filter((m) => plano(`${nom(m)} ${m.identification}`).includes(plano(q.value)));
-      res.innerHTML = l.slice(0, 8).map((m) => `<button data-id="${m.id}">${esc(nom(m))} · ${esc(m.identification)}</button>`).join("") +
-        `<p>${l.length > 8 ? l.length + " resultados. Escribe más para afinar." : l.length ? "" : "Sin resultados. La persona debe estar registrada."}</p>`;
+    const indice = lista.map(m => ({ m, nombre: plano(nom(m)), doc: String(m.identification ?? "").replace(/[^0-9]/g, "") }));
+    q.oninput = () => {
+      const texto = plano(q.value.trim());
+      if (!texto) return res.replaceChildren();
+      const numeros = /^[0-9. -]+$/.test(texto) && texto.replace(/[^0-9]/g, "");
+      const partes = texto.split(/\s+/);
+      const l = indice.filter(x => numeros ? x.doc.includes(numeros) : partes.every(p => x.nombre.includes(p)));
+      res.innerHTML = l.slice(0, 8).map(({m}) => `<button type="button" data-id="${esc(m.id)}">${esc(nom(m))}<small>${m.identification ? "Cédula " + esc(m.identification) : "Sin cédula registrada"}</small></button>`).join("") +
+        (l.length > 8 ? `<p>8 de ${l.length} coincidencias. Escribe más para precisar.</p>` : l.length ? "" : "<p>Sin coincidencias. Revisa el nombre o la cédula.</p>");
     };
-    q.oninput = ver;
-    res.onclick = (e) => { const id = e.target.dataset.id; if (id) elegir(lista.find((m) => m.id === id)); };
-    ver();
+    res.onclick = e => {
+      const boton = e.target.closest("[data-id]");
+      if (boton) elegir(lista.find(m => String(m.id) === boton.dataset.id));
+    };
   }
   function inicio() {
     sel = null; info("");
@@ -65,12 +118,16 @@
   }
 
   async function optimizar() {
-    if (!confirm("¿Reemplazar las fotos y documentos por versiones comprimidas?")) return;
+    if (comprimiendo) return info("Ya hay una compresión en curso.");
+    if (!await confirmar("¿Reemplazar las fotos y documentos originales por versiones comprimidas? No se puede deshacer.", "Optimizar archivos", "Comprimir")) return;
+    comprimiendo = true;
+    const actual = sesion;
+    const progreso = texto => { if (sesion === actual) info(texto); };
     const sb = window.ipucCtx.supabase, btn = $("fOpt");
     btn.disabled = true;
     let cambios = 0, ahorro = 0, fallos = 0;
     for (const [i, m] of todos.entries()) {
-      info(`Revisando ${i + 1} de ${todos.length}. No cierres esta pantalla.`);
+      progreso(`Revisando ${i + 1} de ${todos.length}. No cierres esta pantalla.`);
       for (const [bucket, campo, url, lado] of [["member-photos", "photo_path", "photo_url", 640], ["member-docs", "id_document_path", "id_document_url", 1400]]) {
         const ruta = m[campo]; if (!ruta) continue;
         try {
@@ -92,7 +149,8 @@
       }
     }
     btn.disabled = false;
-    info(`Listo: ${cambios} archivo(s) comprimidos, ${(ahorro / 1048576).toFixed(1)} MB liberados${fallos ? `, ${fallos} con error` : ""}.`);
+    comprimiendo = false;
+    progreso(`Listo: ${cambios} archivo(s) comprimidos, ${(ahorro / 1048576).toFixed(1)} MB liberados${fallos ? `, ${fallos} con error` : ""}.`);
   }
 
   async function guardar(m, cambios) {
@@ -103,22 +161,48 @@
   }
 
   function ficha(m) {
+    if (!sel) {
+      const buscador = [...$("fBody").childNodes], y = $("fPan").scrollTop;
+      paso(() => {
+        sel = null; info("");
+        $("fBody").replaceChildren(...buscador);
+        $("fPan").scrollTop = y;
+      });
+    }
     sel = m; info("");
     $("fBody").innerHTML = `<h2>${TIT[pant]}</h2><h3>${esc(nom(m))}</h3><div id="fCont"></div>`;
     const c = $("fCont");
-    const hacer = async (fn) => { try { info("Guardando…"); await fn(); ficha(m); info("Guardado."); } catch (e) { info(e.message); } };
-    const roles = (v) => `<option value="">Elige una opción</option>` + opts(v && !ROLES.includes(v) ? [v, ...ROLES] : ROLES, v);
+    const hacer = async (fn, agregar = false) => {
+      if (c.inert) return;
+      c.inert = true;
+      try {
+        info("Guardando…"); await fn();
+        if (!c.isConnected) return;
+        if (agregar && $("fAdd")) history.back();
+        ficha(m); info("Guardado.");
+      } catch (e) { if (c.isConnected) info(e.message); }
+      finally { c.inert = false; }
+    };
+    const roles = v => `<option value="">Selecciona un rol</option>` +
+      (v && !ROLES.includes(v) ? `<option selected disabled value="${esc(v)}">Rol anterior · Elige uno más preciso</option>` : "") + opts(ROLES, v);
     if (pant === "estado") {
       c.innerHTML = `<select id="fEst">${opts(ESTADOS, m.estado)}</select><input id="fNota" placeholder="Nota (ej. iglesia a la que se trasladó)" value="${esc(m.estado_nota)}"><button class="p" id="fSave">Guardar estado</button>`;
       $("fSave").onclick = () => hacer(() => guardar(m, { estado: $("fEst").value, estado_nota: $("fNota").value.trim() || null }));
     } else if (pant === "familia") {
       const fam = m.family_id ? [m, ...todos.filter((x) => x.family_id === m.family_id && x.id !== m.id)] : [m];
-      c.innerHTML = `<p>Indica qué es cada persona dentro de su casa. Ejemplo: Carlos es "Papá o esposo" y Ana es "Hija".</p>` +
-        fam.map((x) => `<label>¿Qué es ${esc(nom(x))} en el hogar?<select data-rol="${x.id}">${roles(x.family_role)}</select></label>`).join("") +
+      c.innerHTML = `<p>Elige un rol principal para cada integrante del hogar. Los cambios se guardan al seleccionar un rol.</p>` +
+        fam.map((x) => `<label>Rol de ${esc(nom(x))} en el hogar<select data-rol="${x.id}">${roles(x.family_role)}</select></label>`).join("") +
         `<h3>Agregar un familiar</h3><div id="fBus"></div><div id="fNuevo"></div>${m.family_id ? `<button id="fDel">Sacar a ${esc(m.first_names)} de esta familia</button>` : ""}`;
-      c.querySelectorAll("[data-rol]").forEach((s) => s.onchange = () => hacer(() => guardar(todos.find((x) => x.id === s.dataset.rol), { family_role: s.value || null })));
+      c.querySelectorAll("[data-rol]").forEach((s) => s.onchange = () => hacer(() => guardar(todos.find((x) => String(x.id) === s.dataset.rol), { family_role: s.value || null })));
       buscador($("fBus"), todos.filter((x) => !fam.includes(x)), (x) => {
-        $("fNuevo").innerHTML = `<label>¿Qué es ${esc(nom(x))} en el hogar?<select id="fFamRol">${roles()}</select></label><button class="p" id="fAdd">Agregar a la familia</button>`;
+        const bus = $("fBus"), nuevo = $("fNuevo"), y = $("fPan").scrollTop;
+        bus.hidden = true;
+        paso(() => {
+          if (!nuevo.isConnected) return;
+          nuevo.replaceChildren(); bus.hidden = false; info("");
+          $("fPan").scrollTop = y;
+        });
+        $("fNuevo").innerHTML = `<label>Rol de ${esc(nom(x))} en el hogar<select id="fFamRol">${roles()}</select></label><button class="p" id="fAdd">Agregar a la familia</button>`;
         $("fAdd").onclick = () => hacer(async () => {
           const rol = $("fFamRol").value;
           if (!rol) throw new Error("Elige qué es en el hogar.");
@@ -127,10 +211,13 @@
           const fid = m.family_id || x.family_id || crypto.randomUUID();
           await guardar(m, { family_id: fid });
           await guardar(x, { family_id: fid, family_role: rol });
-        });
+        }, true);
         $("fNuevo").scrollIntoView({ block: "center" });
       });
-      if ($("fDel")) $("fDel").onclick = () => hacer(() => guardar(m, { family_id: null, family_role: null }));
+      if ($("fDel")) $("fDel").onclick = async () => {
+        if (await confirmar(`¿Sacar a ${nom(m)} de esta familia? Su ficha seguirá registrada.`, "Quitar familiar", "Quitar"))
+          hacer(() => guardar(m, { family_id: null, family_role: null }));
+      };
     } else {
       c.innerHTML = `<select id="fTipo">${Object.entries(CARTAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="p" id="fCarta">Preparar documento</button><div id="fDoc"></div>`;
       $("fCarta").onclick = () => carta(m, $("fTipo").value);
@@ -185,6 +272,12 @@
       traslado: `Por medio de la presente informamos que ${quien}, miembro de nuestra congregación, se traslada a ${m.estado_nota || "________"}. Lo recomendamos para que sea recibido como hermano en la fe.`,
       bautismo: `Se certifica que ${quien}, fue bautizado(a) en el nombre de Jesús el ${largo(m.baptism_date)}${m.event_place ? " en " + m.event_place : ""}${m.officiant_pastor ? ", oficiado por " + m.officiant_pastor : ""}.`,
     }[tipo] + "\n\nSe expide a solicitud del interesado.";
+    const editor = $("fDoc"), tipoCarta = $("fTipo"), preparar = $("fCarta");
+    tipoCarta.hidden = preparar.hidden = true;
+    paso(() => {
+      editor.replaceChildren(); tipoCarta.hidden = preparar.hidden = false;
+      info("");
+    });
     $("fDoc").innerHTML = `<input id="fIgl" placeholder="Nombre de la congregación" value="${esc(c.nombre)}"><input id="fPas" placeholder="Nombre del pastor" value="${esc(c.pastor)}"><textarea id="fTxt" rows="9">${esc(texto)}</textarea><button class="p" id="fGen">Descargar PDF</button>`;
     $("fGen").onclick = async () => {
       const nombre = $("fIgl").value.trim(), pastor = $("fPas").value.trim();
