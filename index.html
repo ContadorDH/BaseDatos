@@ -785,6 +785,24 @@ input[type="file"]::-webkit-file-upload-button{
     sign(u).then((s) => { if (s !== u && el.getAttribute(a) === u) el.setAttribute(a, s); });
   };
 
+  // Reduce imágenes antes de subirlas (ahorra almacenamiento y egreso). Los PDF no se tocan.
+  window.ipucCompress = async (file, maxSide = 1000, quality = 0.8) => {
+    if (!file || !/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.type)) return file;
+    try {
+      const img = await createImageBitmap(file, { imageOrientation: "from-image" });
+      const scale = Math.min(1, maxSide / Math.max(img.width, img.height));
+      const c = document.createElement("canvas");
+      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
+      const g = c.getContext("2d");
+      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+      g.drawImage(img, 0, 0, c.width, c.height);
+      img.close();
+      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", quality));
+      if (!blob || blob.size >= file.size) return file;
+      return new File([blob], (file.name || "foto").replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg" });
+    } catch (e) { console.warn("No se pudo comprimir:", e); return file; }
+  };
+
   window.ipucAuth = {
     init(client, after) {
       sb = client; onIn = after;
@@ -1444,6 +1462,7 @@ async function requireAuth({ silent = false } = {}){
 
     async function uploadFile(bucket, file, prefix){
       if (!file) return { path:null, url:null };
+      file = await window.ipucCompress(file, 1000, 0.8);
       const ext = (String(file.name||"").split(".").pop() || "bin").toLowerCase();
       const fileName = `${prefix}_${Date.now()}_${safeName(file.name)}`;
       const storagePath = `${prefix}/${fileName}.${ext}`;
@@ -3313,13 +3332,13 @@ html body #xPan .m .kWa .kIc{color:#25d366}
 /* Lista: tres iconos y buscador fijos */
 html body #xPan,html body #xPan>*{transform:none!important;filter:none!important;backdrop-filter:none!important}
 #kBar{pointer-events:none;background:none;white-space:nowrap}
-#kBar span{overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 236px)}
+#kBar span{overflow:hidden;text-overflow:ellipsis;max-width:calc(100vw - 186px)}
 html[data-k]:not([data-k=home]) body #xPan{padding-top:calc(130px + var(--st))!important}
 html[data-k]:not([data-k=home]) body #xPan.kNoFind{padding-top:calc(68px + var(--st))!important}
 html body #xPan::before{content:"";position:fixed;z-index:4;left:0;right:0;top:0;height:calc(58px + var(--st));background:var(--bg)}
 html body #xPan:not(.kNoFind)::before{height:calc(122px + var(--st))}
 html body #xPan #xT1,html body #xPan #xT2,html body #xPan select.kCat{position:fixed!important;z-index:5;top:calc(7px + var(--st));width:44px!important;height:44px;min-height:44px;margin:0;padding:0!important;border-radius:14px;flex:none;font-size:0!important}
-html body #xPan #xT1{right:112px}
+html body #xPan #xT1{display:none!important}
 html body #xPan #xT2{right:62px}
 #xPan #xT1 .kIc,#xPan #xT2 .kIc{width:22px;height:22px}
 html body #xPan select.kCat{right:12px;appearance:none;-webkit-appearance:none;color:transparent!important;font-size:16px!important;cursor:pointer;background:var(--card) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%237c8aad' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 5h16l-6 7v6l-4 2v-8z'/%3E%3C/svg%3E") center/22px no-repeat!important}
@@ -3543,6 +3562,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     see: ico('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     up: ico('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
     search: ico('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
+    sent: ico('<path d="M5 12l5 5 9-10"/>'),
     cake: ico('<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M4 15h16M12 11V7M12 4v.01"/>'),
   };
   const clean = (s) => String(s || "").trim().replace(/\s+/g, " ").toLowerCase();
@@ -3585,7 +3605,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
       card.querySelectorAll("button,a,label").forEach((b) => {
         if (b.querySelector(".kIc")) return;
         const label = clean(b.textContent);
-        const type = label.includes("whatsapp") ? "wa" : label.startsWith("ver ") ? "see" : label.startsWith("subir") ? "up" : "";
+        const type = label.includes("whatsapp") ? "wa" : label.startsWith("ver ") ? "see" : label.startsWith("subir") ? "up" : /^(marcar )?enviado/.test(label) ? "sent" : "";
         if (!type) return;
         b.insertAdjacentHTML("afterbegin", ICONS[type]);
         b.classList.add("kAct"); if (type === "wa") b.classList.add("kWa");

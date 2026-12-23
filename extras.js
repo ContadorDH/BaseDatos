@@ -101,8 +101,11 @@
   };
 
   $("xFile").onchange = async () => {
-    const file = $("xFile").files[0], m = todos.find((x) => x.id === docId);
+    let file = $("xFile").files[0]; const m = todos.find((x) => x.id === docId);
     if (!file || !m) return;
+    $("xInfo").textContent = "Preparando documento…";
+    // Imagen más grande que la foto de perfil para que el texto se siga leyendo
+    if (window.ipucCompress) file = await window.ipucCompress(file, 1600, 0.75);
     const { supabase } = window.ipucCtx;
     $("xInfo").textContent = "Subiendo documento…";
     const safe = (t) => String(t).replace(/[^\w.\-]+/g, "_");
