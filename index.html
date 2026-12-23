@@ -547,6 +547,11 @@ input[type="file"]::-webkit-file-upload-button{
 (() => {
   let sb, onIn, box;
   const home = () => location.origin + location.pathname;
+  const OUT = "kabod-sesion-cerrada";
+  const forget = () => Object.keys(localStorage).filter((k) => /^sb-.*-auth-token/.test(k)).forEach((k) => localStorage.removeItem(k));
+  // Un enlace del correo (confirmar o recuperar) sí vuelve a abrir sesión
+  if (location.hash.includes("access_token")) localStorage.removeItem(OUT);
+  if (localStorage.getItem(OUT)) forget();
   const css = `<style>
   #au{position:fixed;inset:0;z-index:99999;overflow:auto;display:flex;padding:24px 16px;background:#0b1020;color:#e9ecf6;font-family:system-ui,sans-serif}
   #au form{margin:auto;width:100%;max-width:380px;display:flex;flex-direction:column;gap:12px}
@@ -573,8 +578,30 @@ input[type="file"]::-webkit-file-upload-button{
     const [h, p, fields, ok, links] = VIEWS[v];
     box.innerHTML = `${css}<form><h1>${h}</h1><p>${p}</p>${fields}<div id="auMsg" role="status"></div><button class="p">${ok}</button>${links}</form>`;
     msg(note);
+    eyes();
     box.querySelectorAll("[data-to]").forEach((b) => b.onclick = () => show(b.dataset.to));
     box.querySelector("form").onsubmit = submit;
+  }
+  // Botón para ver u ocultar cada contraseña
+  function eyes() {
+    box.querySelectorAll("input[type=password]").forEach((i) => {
+      const b = document.createElement("button");
+      b.type = "button"; b.className = "l"; b.textContent = "Mostrar contraseña"; b.style.alignSelf = "flex-end";
+      b.onclick = () => { const ver = i.type === "password"; i.type = ver ? "text" : "password"; b.textContent = ver ? "Ocultar contraseña" : "Mostrar contraseña"; };
+      i.closest("label").after(b);
+    });
+  }
+  const limit = (p) => Promise.race([p, new Promise((_, no) => setTimeout(() => no(new Error("tiempo")), 15000))]);
+  async function welcome() {
+    const { data } = await limit(sb.auth.getSession());
+    const u = data?.session?.user;
+    const res = await limit(sb.from("allowed_emails").select("email"));
+    if (res.error) return msg("No se pudo revisar el permiso: " + res.error.message);
+    const ok = (res.data || []).some((r) => String(r.email).trim().toLowerCase() === u?.email?.toLowerCase());
+    if (!ok) { await sb.auth.signOut(); return msg("Su cuenta está pendiente de autorización por un administrador."); }
+    msg("✅ Sesión iniciada. Bienvenido(a) " + (u.user_metadata?.nombres || "") + ".");
+    setTimeout(() => location.reload(), 1500);
+    return true;
   }
   const hide = () => { box?.remove(); box = null; view = ""; };
 
@@ -584,11 +611,14 @@ input[type="file"]::-webkit-file-upload-button{
     const email = (d.email || "").trim().toLowerCase();
     if ("password2" in d && d.password !== d.password2) return msg("Las contraseñas no coinciden.");
     btn.disabled = true;
+    msg("Un momento…");
     try {
       if (view === "login") {
-        const { error } = await sb.auth.signInWithPassword({ email, password: d.password });
-        if (error) return msg(/confirm/i.test(error.message) ? "Primero confirme su correo con el enlace que le enviamos." : "No se pudo entrar. Revise correo y contraseña.");
-        await onIn();
+        const { error } = await limit(sb.auth.signInWithPassword({ email, password: d.password }));
+        if (error) return msg(/confirm/i.test(error.message) ? "❌ Primero confirme su correo con el enlace que le enviamos."
+          : /invalid/i.test(error.message) ? "❌ Correo o contraseña incorrectos." : "❌ No se pudo entrar: " + error.message);
+        localStorage.removeItem(OUT);
+        if (await welcome()) return;
       } else if (view === "signup") {
         const { error } = await sb.auth.signUp({ email, password: d.password, options: { emailRedirectTo: home(),
           data: { nombres: d.nombres.trim(), apellidos: d.apellidos.trim(), cedula: d.cedula.trim(), telefono: d.telefono.trim(), cargo: d.cargo.trim() } } });
@@ -600,9 +630,9 @@ input[type="file"]::-webkit-file-upload-button{
       } else {
         const { error } = await sb.auth.updateUser({ password: d.password });
         if (error) return msg("No se pudo cambiar: " + error.message);
-        hide(); await onIn();
+        await welcome();
       }
-    } catch { msg("Sin conexión. Intente de nuevo."); }
+    } catch (x) { msg(x?.message === "tiempo" ? "❌ Está tardando demasiado. Cierre la app, ábrala de nuevo e intente." : "❌ No se pudo completar: " + (x?.message || x)); }
     finally { btn.disabled = false; }
   }
 
@@ -635,6 +665,11 @@ input[type="file"]::-webkit-file-upload-button{
       };
     },
     show, hide, isReset: () => view === "reset",
+    async logout() {
+      localStorage.setItem(OUT, "1");
+      try { await limit(sb.auth.signOut({ scope: "local" })); } catch (e) { console.warn(e); }
+      forget();
+    },
   };
 })();
 </script>
@@ -1120,8 +1155,8 @@ async function startSession(){
 }
 
 async function logoutLocal(){
-  await supabase.auth.signOut();
-  window.ipucAuth.show("login");
+  await window.ipucAuth.logout();
+  window.ipucAuth.show("login", "Sesión cerrada.");
   safeStorage.removeItem(AUTH_EMAIL_KEY);
   safeStorage.removeItem(AUTH_ROLE_KEY); // ✅ nuevo
 
