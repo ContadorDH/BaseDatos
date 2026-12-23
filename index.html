@@ -870,6 +870,14 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     // ===== UI helpers =====
 window.ipucCtx = { supabase, requireAuth: (o) => requireAuth(o) };
 
+// Abre la ficha de un miembro desde la lista o los cumpleaños
+window.ipucCtx.openMember = (m) => {
+  state.memberDraft = { ...blankMember(), ...m, photo_preview_url: m.photo_url || "" };
+  state.selectedId = m.id;
+  state.viewMode = "view";
+  render();
+};
+
 // Panel del superadministrador: admin.js solo se descarga para esa cuenta
 let adminRevisado = "";
 supabase.auth.onAuthStateChange((ev, session) => {

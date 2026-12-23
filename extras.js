@@ -36,7 +36,7 @@
   #xPan{position:fixed;inset:0;z-index:950;background:#0b1020;color:#e9ecf6;overflow:auto;padding:calc(12px + env(safe-area-inset-top)) 12px 40px;display:none}
   #xPan button,#xPan select,#xPan input,#xPan textarea{font:inherit;font-size:16px;padding:10px;border-radius:10px;border:1px solid #ffffff22;background:#121a33;color:#e9ecf6}
   #xPan .f{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0}#xPan .f>*{flex:1;min-width:0}
-  #xPan .m{border-bottom:1px solid #ffffff18;padding:10px 0}#xPan small{color:#9aa4c0}
+  #xPan .m{border-bottom:1px solid #ffffff18;padding:10px 0;cursor:pointer}#xPan small{color:#9aa4c0}
   </style>`);
   document.body.insertAdjacentHTML("beforeend", `<button id="xBtn">Más funciones</button>
   <div id="xPan">
@@ -50,7 +50,7 @@
   </div>`);
 
   const $ = (id) => document.getElementById(id);
-  let todos = [], modo = 1, docId = null;
+  let todos = [], modo = 1, docId = null, volverA = 0;
 
   function pintar() {
     const q = $("xQ").value.trim().toLowerCase(), c = $("xCat").value, mes = +$("xMes").value, s = enviados();
@@ -79,6 +79,7 @@
     if (error) return void ($("xInfo").textContent = "No se pudo cargar: " + error.message);
     todos = data || [];
     pintar();
+    if (volverA) { $("xPan").scrollTop = volverA; volverA = 0; }
   }
 
   $("xBtn").onclick = abrir;
@@ -89,6 +90,18 @@
   $("xCat").onchange = $("xMes").onchange = $("xQ").oninput = pintar;
 
   $("xList").onclick = (e) => {
+    // Tocar la foto, el nombre o los datos (no un botón) abre la ficha
+    if (!e.target.closest("button, a, label, input, .f")) {
+      const id = e.target.closest(".m")?.querySelector("[data-id]")?.dataset.id;
+      const sel = todos.find((x) => String(x.id) === id);
+      if (sel && window.ipucCtx.openMember) {
+        volverA = $("xPan").scrollTop;
+        window.ipucCtx.openMember(sel);
+        $("xX").click();
+        scrollTo(0, 0);
+      }
+      return;
+    }
     const b = e.target.closest("button[data-a]"); if (!b) return;
     const m = todos.find((x) => String(x.id) === b.parentElement.dataset.id), a = b.dataset.a;
     if (a === "wa") {
