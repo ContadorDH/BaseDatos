@@ -103,6 +103,8 @@
   $("xFile").onchange = async () => {
     let file = $("xFile").files[0]; const m = todos.find((x) => x.id === docId);
     if (!file || !m) return;
+    const permiso = await window.ipucCtx.supabase.rpc("puedo_editar", { p_id: m.id });
+    if (!permiso.data) { $("xFile").value = ""; return void ($("xInfo").textContent = "No tienes permiso para editar este registro."); }
     $("xInfo").textContent = "Preparando documento…";
     // Imagen más grande que la foto de perfil para que el texto se siga leyendo
     if (window.ipucCompress) file = await window.ipucCompress(file, 1600, 0.75);

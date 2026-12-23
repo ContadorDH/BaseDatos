@@ -870,6 +870,22 @@ const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
     // ===== UI helpers =====
 window.ipucCtx = { supabase, requireAuth: (o) => requireAuth(o) };
 
+// Panel del superadministrador: admin.js solo se descarga para esa cuenta
+let adminRevisado = "";
+supabase.auth.onAuthStateChange((ev, session) => {
+  const correo = session?.user?.email || "";
+  if (ev === "SIGNED_OUT" && adminRevisado) return void location.reload();
+  if (!correo || correo === adminRevisado) return;
+  adminRevisado = correo;
+  setTimeout(async () => {
+    const { data, error } = await supabase.rpc("es_super");
+    if (error || data !== true) return;
+    const s = document.createElement("script");
+    s.src = "./admin.js";
+    document.body.appendChild(s);
+  }, 0);
+});
+
     function el(html){
       const t=document.createElement("template");
       t.innerHTML=html.trim();
@@ -1467,7 +1483,7 @@ async function requireAuth({ silent = false } = {}){
       const fileName = `${prefix}_${Date.now()}_${safeName(file.name)}`;
       const storagePath = `${prefix}/${fileName}.${ext}`;
 
-      const { error: upErr } = await supabase.storage.from(bucket).upload(storagePath, file, { upsert:true });
+      const { error: upErr } = await supabase.storage.from(bucket).upload(storagePath, file);
       if (upErr) throw new Error("Upload error: " + upErr.message);
 
       const { data } = supabase.storage.from(bucket).getPublicUrl(storagePath);
@@ -1589,6 +1605,10 @@ async function withAuthRetry(fn){
       if (!id) throw new Error("ID requerido para actualizar");
       const prefix = (member.identification || "unknown").trim() || "unknown";
 
+      const permiso = await supabase.rpc("puedo_editar", { p_id: id });
+      if (permiso.error) throw new Error(permiso.error.message);
+      if (!permiso.data) throw new Error("Ya no puedes editar este registro. Pide autorización al superadministrador.");
+
       let photo = { path: member.photo_path || null, url: member.photo_url || null };
       if (photoFile) photo = await uploadFile("member-photos", photoFile, prefix);
 
@@ -1630,23 +1650,9 @@ async function withAuthRetry(fn){
     async function deleteMember(id){
       if (!id) throw new Error("ID requerido para eliminar");
 
-      const { data: row, error: fetchErr } = await supabase
-        .from("members")
-        .select("id, photo_path")
-        .eq("id", id)
-        .maybeSingle();
-      if (fetchErr) throw new Error("Error leyendo registro: " + fetchErr.message);
-      if (!row) throw new Error("No existe el registro (o RLS lo bloquea).");
-
-      if (row.photo_path){
-        const { error: e1 } = await supabase.storage.from("member-photos").remove([row.photo_path]);
-        if (e1) throw new Error("No se pudo borrar foto: " + e1.message);
-      }
-
-      const { data, error } = await supabase.from("members").delete().eq("id", id).select("*");
+      // Va a la papelera; la foto y los documentos se conservan
+      const { error } = await supabase.rpc("eliminar_miembro", { p_id: id });
       if (error) throw new Error(error.message);
-      if (!data || data.length === 0) throw new Error("No se eliminó ningún registro (posible RLS/policy DELETE).");
-      return data[0];
     }
 
     // ===== App state =====
@@ -2488,7 +2494,7 @@ $("#btnEdit").addEventListener("click", async ()=>{
 
       const nombre = `${state.memberDraft?.first_names || ""} ${state.memberDraft?.last_names || ""}`.trim();
       const ok = await confirmarHTML(
-        `¿Seguro que deseas eliminar a "${nombre || "este miembro"}"?\n\nEsta acción no se puede deshacer.`,
+        `¿Seguro que deseas eliminar a "${nombre || "este miembro"}"?\n\nIrá a la papelera.`,
         "Eliminar miembro"
       );
       if (!ok) return;
