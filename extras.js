@@ -35,7 +35,7 @@
   const elegidos = new Set();
   let verEnviados = false;
   const mensaje = (m) => $("xMsg").value.replaceAll("{nombre}", nombre(m) || "Hermano(a)");
-  const delMes = (mes, c) => todos.filter((m) => enCat(m, c) && Number((m.birth_date || "").split("-")[1]) === mes)
+  const delMes = (mes, c) => todos.filter((m) => !["trasladado", "fallecido"].includes(m.estado) && enCat(m, c) && Number((m.birth_date || "").split("-")[1]) === mes)
     .sort((a, b) => a.birth_date.slice(8).localeCompare(b.birth_date.slice(8)));
   // Cumpleañeros del mes elegido que están marcados, tienen teléfono y siguen pendientes
   const porEnviar = () => delMes(+$("xMes").value, $("xCat").value)
@@ -240,7 +240,7 @@
       if (Date.now() - contadoEn < 600000) return;
       contadoEn = Date.now();
       setTimeout(async () => {
-        const { data, error } = await window.ipucTodos(() => sb.from("members").select("id,birth_date").not("birth_date", "is", null));
+        const { data, error } = await window.ipucTodos(() => sb.from("members").select("id,birth_date").not("birth_date", "is", null).not("estado", "in", "(trasladado,fallecido)"));
         if (error) contadoEn = 0; else contador(data || []);
       }, 0);
     });

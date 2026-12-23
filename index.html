@@ -1070,7 +1070,8 @@ async function cargarCumplePwaMes(mesIndex){
   const { data, error } = await window.ipucTodos(() => supabase
     .from("members")
     .select("id, first_names, last_names, birth_date, city, phone")
-    .not("birth_date", "is", null));
+    .not("birth_date", "is", null)
+    .not("estado", "in", "(trasladado,fallecido)"));
 
   if (error){
     sub.textContent = "Error cargando cumpleaños.";
@@ -3327,7 +3328,8 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
 
   </script>
-<script src="./extras.js?v=3" defer></script>
+<script src="./extras.js?v=4" defer></script>
+<script src="./funciones.js?v=1" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}
@@ -3718,6 +3720,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
   root.dataset.k = "home";
   addEventListener("popstate", (e) => {
     lastPop = Date.now();
+    if (window.kGestionAtras?.()) { history.pushState(e.state, ""); return; }
     if (window.kAdminAtras?.(e)) return;
     if (document.getElementById("au")) return;
     if (closeTop()) { if (screen !== "home") history.pushState({ k: screen }, ""); return; }
@@ -3764,6 +3767,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
     wa: ico('<path d="M4 20l1.3-3.9A8 8 0 1 1 8 18.8z"/><path d="M9 9c0 3 3 6 6 6l1-1.500-2-1-1 .8c-1-.4-1.9-1.3-2.3-2.3l.8-1-1-2z"/>'),
     see: ico('<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>'),
     up: ico('<path d="M12 16V4M7 9l5-5 5 5M5 20h14"/>'),
+    del: ico('<path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v5M14 11v5"/>'),
     search: ico('<circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/>'),
     sent: ico('<path d="M5 12l5 5 9-10"/>'),
     cake: ico('<rect x="4" y="11" width="16" height="9" rx="2"/><path d="M4 15h16M12 11V7M12 4v.01"/>'),
@@ -3808,7 +3812,7 @@ html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loa
       card.querySelectorAll("button,a,label").forEach((b) => {
         if (b.querySelector(".kIc")) return;
         const label = clean(b.textContent);
-        const type = label.includes("whatsapp") ? "wa" : label.startsWith("ver ") ? "see" : label.startsWith("subir") ? "up" : /^(marcar )?enviado/.test(label) ? "sent" : "";
+        const type = label.includes("whatsapp") ? "wa" : label.startsWith("ver ") ? "see" : label.startsWith("subir") ? "up" : label.startsWith("borrar") ? "del" : /^(marcar )?enviado/.test(label) ? "sent" : "";
         if (!type) return;
         b.insertAdjacentHTML("afterbegin", ICONS[type]);
         b.classList.add("kAct"); if (type === "wa") b.classList.add("kWa");
