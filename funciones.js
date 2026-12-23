@@ -70,17 +70,20 @@
   async function abrir(p) {
     const { supabase, requireAuth } = window.ipucCtx;
     if ((await requireAuth()) === false) return;
-    if (pasos.length || !$("kUser").classList.contains("on")) return;
+    const admin = ["uso","optimizar"].includes(p);
+    const origen = $(admin ? "aPan" : "kUser");
+    const visible = () => admin ? origen?.style.display === "block" : origen.classList.contains("on");
+    if (pasos.length || !visible() || !await permitido(p) || pasos.length || !visible()) return;
     const actual = ++sesion;
-    $("kUser").inert = true;
+    origen.inert = true;
     paso(() => {
-      $("kUser").inert = false;
+      origen.inert = false;
       $("fPan").style.display = "none";
       $("fBody").replaceChildren();
       sel = null;
     });
     pant = p; sel = null;
-    $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
+    $("fPan").style.visibility = ""; $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
     if (p === "uso") return inicio();
     const r = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
     if (!pasos.length || sesion !== actual) return;
@@ -128,7 +131,7 @@
   let lectura = 0, ultima = 0;
 
   async function medir() {
-    const boton = document.querySelector('#kUser [data-k="f_uso"]');
+    const boton = $("aUso");
     if (!boton) return;
     const turno = ++lectura;
     ultima = Date.now();
@@ -143,11 +146,7 @@
       const alerta = d.total >= cuota * 0.9;
       boton.textContent = (alerta ? "⚠ " : "") + "Almacenamiento · " + porcentaje;
       boton.style.color = alerta ? "var(--danger)" : "";
-      const aviso = $("fAlerta");
-      if (aviso) {
-        aviso.hidden = !alerta;
-        aviso.textContent = alerta ? "⚠ Almacenamiento al " + porcentaje + ". Quedan " + mb(libre) + "." : "";
-      }
+      if (alerta) boton.textContent += " · Quedan " + mb(libre);
       if (!panel?.isConnected) return;
       const promedio = (d.mediaFoto || 60000) + (d.mediaDoc || 250000);
       const cantidad = Math.floor(libre / promedio);
@@ -210,6 +209,12 @@
 
   async function guardar(m, cambios) {
     const sb = window.ipucCtx.supabase;
+    if ("estado" in cambios || "family_role" in cambios) {
+      const {error} = await sb.rpc("kabod_guardar",{p_id:m.id,p_datos:cambios});
+      if (error) throw new Error(error.message);
+      Object.assign(m,cambios);
+      return;
+    }
     const r = await sb.from("members").update(cambios).eq("id", m.id).select().single();
     if (r.error) throw new Error("No tienes permiso para editar a " + nom(m) + " o no hay conexión.");
     Object.assign(m, r.data);
@@ -262,10 +267,12 @@
           const rol = $("fFamRol").value;
           if (!rol) throw new Error("Elige qué es en el hogar.");
           if (x.family_id && m.family_id) throw new Error("Esa persona ya está en otra familia. Sácala primero.");
-          for (const p of [m, x]) if (!(await window.ipucCtx.supabase.rpc("puedo_editar", { p_id: p.id })).data) throw new Error("No tienes permiso para editar a " + nom(p));
-          const fid = m.family_id || x.family_id || crypto.randomUUID();
-          await guardar(m, { family_id: fid });
-          await guardar(x, { family_id: fid, family_role: rol });
+          const {data,error} = await window.ipucCtx.supabase.rpc("kabod_guardar",{
+            p_id:m.id,p_familiar:x.id,p_datos:{family_role:rol}
+          });
+          if (error) throw new Error(error.message);
+          m.family_id = x.family_id = data;
+          x.family_role = rol;
         }, true);
         $("fNuevo").scrollIntoView({ block: "center" });
       });
@@ -275,7 +282,7 @@
       };
     } else {
       c.innerHTML = `<select id="fTipo">${Object.entries(CARTAS).map(([k, v]) => `<option value="${k}">${v}</option>`).join("")}</select><button class="p" id="fCarta">Preparar documento</button><div id="fDoc"></div>`;
-      $("fCarta").onclick = () => carta(m, $("fTipo").value);
+      $("fCarta").onclick = async () => await permitido("cartas") && carta(m, $("fTipo").value);
     }
     $("fPan").scrollTop = 0;
   }
@@ -316,6 +323,7 @@
       ["Simpatizantes", n((m) => m.is_sympathizer)]]);
     bloque("Vida espiritual (activos)", [["Bautizados (con fecha)", n((m) => m.baptism_date)], ["Con Espíritu Santo (con fecha)", n((m) => m.holy_spirit_date)], ["Familias relacionadas", new Set(act.map((m) => m.family_id).filter(Boolean)).size]]);
     bloque(`Registrados en el mes: ${nuevos.length}`, nuevos.map((m, i) => [i + 1, nom(m)]));
+    if (!await permitido("informe")) return;
     d.save(`informe_${mes}.pdf`);
   }
 
@@ -345,6 +353,7 @@
         y = escribir(d, CARTAS[tipo], y + 14, 15);
         y = escribir(d, $("fTxt").value, y + 8);
         escribir(d, `______________________________\n${pastor}\nPastor`, y + 30);
+        if (!await permitido("cartas")) return;
         d.save(`${tipo}_${m.identification}.pdf`);
       } catch (e) { info(e.message); }
     };
@@ -362,41 +371,45 @@
       if (salir) { b.className = salir.className; salir.before(b); } else c.append(b);
     };
     ["estado", "familia", "cartas", "informe"].forEach(poner);
-    // Optimizar solo para el superadministrador
-    const sb = window.ipucCtx.supabase;
-    let cuenta = null, revision = 0;
-    const perfil = $("kUser");
-    new MutationObserver(() => {
-      if (perfil.classList.contains("on") && Date.now() - ultima > 15000) medir();
-    }).observe(perfil, {attributes:true, attributeFilter:["class"]});
-    setInterval(() => {
-      if (!document.hidden && Date.now() - ultima >= 300000) medir();
-    }, 60000);
-    sb.auth.onAuthStateChange((ev, ses) => {
-      const turno = ++revision;
-      const id = ses?.user?.id;
-      if (!ses || cuenta !== id) {
-        cuenta = id;
-        lectura++;
-        for (const k of ["f_uso","f_optimizar"]) {
-          c.querySelector('[data-k="'+k+'"]')?.remove();
-          $(k)?.remove();
-        }
-        $("fAlerta")?.remove();
-        if ($("fDatos")) $("fDatos").replaceChildren();
+    const actualizar = async () => {
+      const n = ++revision;
+      const datos = await permisos();
+      if (n !== revision) return;
+      for (const b of c.querySelectorAll('[data-k^="f_"]')) {
+        b.style.display = tiene(datos,b.dataset.k.slice(2)) ? "" : "none";
       }
-      if (!ses) return;
-      setTimeout(async () => {
-        const {data} = await sb.rpc("es_super");
-        if (turno !== revision || data !== true || $("f_uso")) return;
-        poner("uso"); poner("optimizar");
-        const aviso = document.createElement("div");
-        aviso.id = "fAlerta"; aviso.hidden = true;
-        aviso.setAttribute("role","alert");
-        aviso.style.cssText = "color:var(--danger);padding:10px;font-weight:600";
-        c.prepend(aviso);
-        medir();
-      }, 0);
-    });
+      if (pasos.length && !tiene(datos,pant)) {
+        $("fPan").style.visibility = "hidden";
+        history.go(-pasos.length);
+      }
+      clearTimeout(reloj);
+      const restantes = Object.values(datos.accesos || {}).map(v=>Date.parse(v)-Date.parse(datos.ahora)).filter(v=>v>0);
+      reloj = setTimeout(actualizar, Math.min(30000,...restantes)+100);
+    };
+    let revision=0, reloj;
+    c.querySelectorAll('[data-k^="f_"]').forEach(b=>b.style.display="none");
+    new MutationObserver(()=>{if ($("kUser").classList.contains("on")) actualizar();})
+      .observe($("kUser"),{attributes:true,attributeFilter:["class"]});
+    window.ipucCtx.supabase.auth.onAuthStateChange(()=>setTimeout(actualizar,0));
+    document.addEventListener("visibilitychange",()=>{if (!document.hidden) actualizar();});
+    actualizar();
   })();
+
+  async function permisos() {
+    const sb = window.ipucCtx.supabase;
+    const {data,error} = await sb.rpc("kabod_permisos");
+    if (error) return {super:(await sb.rpc("es_super")).data===true};
+    return data || {};
+  }
+  function tiene(d,k) {
+    return d.super === true || (!["uso","optimizar"].includes(k) && Date.parse(d.accesos?.[k]) > Date.parse(d.ahora));
+  }
+  async function permitido(k) {
+    if (tiene(await permisos(),k)) return true;
+    if (pasos.length) info("El permiso venció o se retiró.");
+    return false;
+  }
+  window.kMedir = medir;
+  window.kHerramienta = k => { if (["uso","optimizar"].includes(k)) abrir(k); };
+  setInterval(()=>{if (!document.hidden && $("aPan")?.style.display==="block") medir();},300000);
 })();

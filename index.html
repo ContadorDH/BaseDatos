@@ -994,7 +994,7 @@ supabase.auth.onAuthStateChange((ev, session) => {
     const { data, error } = await supabase.rpc("es_super");
     if (error || data !== true) return;
     const s = document.createElement("script");
-    s.src = "./admin.js?v=3";
+    s.src = "./admin.js?v=4";
     document.body.appendChild(s);
   }, 0);
 });
@@ -3394,7 +3394,7 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
   </script>
 <script src="./extras.js?v=6" defer></script>
-<script src="./funciones.js?v=4" defer></script>
+<script src="./funciones.js?v=5" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}

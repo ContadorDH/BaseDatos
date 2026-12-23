@@ -51,6 +51,7 @@
   const fecha = (d) => new Date(d).toLocaleString("es-CO", { dateStyle: "medium", timeStyle: "short" });
   const TIT = { inicio: "Superadministrador", cuentas: "Cuentas", cuenta: "Permisos de la cuenta", papelera: "Papelera", historial: "Historial de cambios", ajustes: "Ajustes" };
 
+  const opciones = { estado:"Estado del miembro", familia:"Familias", cartas:"Cartas y certificados", informe:"Informe para el pastor" };
   async function pintar() {
     const p = pila[pila.length - 1], mio = ++turno;
     $("aPan").style.display = p ? "block" : "none";
@@ -58,7 +59,7 @@
     if (!p) return;
     if (p.v === "conf" || p.v === "tiempo") {
       const t = p.v === "tiempo";
-      $("aPreg").textContent = t ? "¿Por cuánto tiempo podrá editar y eliminar?" : p.texto;
+      $("aPreg").textContent = t && p.opcion ? "¿Por cuánto tiempo autorizas «" + opciones[p.opcion] + "»?" : t ? "¿Por cuánto tiempo podrá editar y eliminar?" : p.texto;
       $("aSi").style.display = t ? "none" : "";
       $("aTiempos").innerHTML = !t ? "" : [[15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [180, "3 horas"], [1440, "1 día"]]
         .map(([m, n]) => `<button class="main" data-min="${m}">${n}</button>`).join("") +
@@ -72,7 +73,9 @@
       html = ir("cuentas", { t: "Cuentas", s: "Quién entra y qué puede hacer" }) +
         ir("papelera", { t: "Papelera", s: "Recuperar miembros eliminados" }) +
         ir("historial", { t: "Historial", s: "Ver y deshacer cambios" }) +
-        ir("ajustes", { t: "Ajustes", s: "Tiempo de edición, respaldo y enlaces" });
+        ir("ajustes", { t: "Ajustes", s: "Tiempo de edición, respaldo y enlaces" }) +
+        fila('data-gestion="uso"', "Almacenamiento", '<span id="aUso">Consultar uso y espacio disponible</span>') +
+        fila('data-gestion="optimizar"', "Optimizar archivos", "Comprimir fotos y documentos");
     } else if (p.v === "cuentas" || p.v === "cuenta") {
       const yo = (await supabase.auth.getSession()).data.session?.user?.email?.toLowerCase();
       cuentas = (await rpc("cuentas")).map((c) => ({ ...c, es_yo: c.correo === yo }));
@@ -83,12 +86,17 @@
       } else {
         const c = cuentas.find((x) => x.correo === p.correo);
         const hasta = c?.temporal ? (await supabase.rpc("admin_permiso", { p_correo: c.correo })).data : null;
+        const permisos = c?.autorizado && !c.es_yo ? await supabase.rpc("kabod_permisos",{p_correo:c.correo}) : {};
+        const accesos = permisos.data?.accesos || {};
         const sw = (a, t, s, on) => fila(`data-a="${a}"`, t, s, `<i class="sw ${on ? "on" : ""}"></i>`);
         html = !c ? "<p>Esta cuenta ya no tiene acceso.</p>" : `<p><b>${esc(c.nombre || "Sin nombre")}</b><br>${esc(c.correo)} · ${estado(c)}</p>` +
           (c.es_yo ? "<p>Es tu cuenta: tienes todos los permisos.</p>" : !c.autorizado ? `<button class="main" data-a="autorizar">Autorizar</button>` :
             sw("editar", "Editar cualquier registro", "Siempre, también los de otras personas", c.puede_editar) +
             sw("eliminar", "Eliminar cualquier registro", "Van a la papelera", c.puede_eliminar) +
             fila(`data-a="temporal"`, "Permiso temporal", c.temporal ? (hasta ? "Activo hasta " + fecha(hasta) : "Activo ahora") : "Elige por cuánto tiempo") +
+            (permisos.error ? "<p>No se pudieron consultar los permisos de funciones.</p>" :
+              Object.entries(opciones).map(([k,t]) => fila('data-opcion="'+k+'" data-activo="'+!!accesos[k]+'"',t,
+                accesos[k] ? "Activo hasta " + fecha(accesos[k]) : "Autorizar por tiempo limitado")).join("")) +
             sw("bloquear", "Bloquear cuenta", "No puede ver ni hacer nada", c.bloqueado) +
             fila(`data-a="quitar"`, `<span class="red">Quitar acceso</span>`, "Vuelve a quedar sin autorización"));
       }
@@ -107,7 +115,7 @@
         fila(`data-a="cerrar_enlaces"`, `<span class="red">Cerrar enlaces compartidos</span>`, "Los enlaces enviados dejan de funcionar");
     }
     if (mio !== turno) return;
-    $("aList").innerHTML = html; $("aInfo").textContent = "";
+    $("aList").innerHTML = html; if (p.v === "inicio") window.kMedir?.(); $("aInfo").textContent = "";
   }
   const fallo = (e) => $("aInfo").textContent = "Error: " + e.message;
   const mostrar = () => pintar().catch(fallo);
@@ -174,13 +182,17 @@
   async function clic(e) {
     const b = e.target.closest("button"); if (!b) return;
     const a = b.dataset.a, p = pila[pila.length - 1];
+    if (b.dataset.gestion) return window.kHerramienta?.(b.dataset.gestion);
+    if (b.dataset.opcion) return abrir({v:"tiempo",opcion:b.dataset.opcion,activo:b.dataset.activo==="true"});
     if (b.dataset.ir) return abrir({ v: b.dataset.ir, correo: b.dataset.correo });
     if (a === "atras" || a === "no") return history.back();
     if (b.dataset.min !== undefined) {
       const correo = pila[pila.length - 2].correo, minutos = Number(b.dataset.min);
       despues = async () => {
         await mostrar();
-        const { error } = await supabase.rpc("admin_permiso", { p_correo: correo, p_minutos: minutos });
+        const { error } = p.opcion ?
+          await supabase.rpc("kabod_permisos",{p_correo:correo,p_opcion:p.opcion,p_minutos:minutos}) :
+          await supabase.rpc("admin_permiso", { p_correo: correo, p_minutos: minutos });
         if (error) return fallo(error);
         await mostrar();
         $("aInfo").textContent = minutos ? "Permiso activado." : "Permiso quitado.";
