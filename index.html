@@ -792,7 +792,6 @@ input[type="file"]::-webkit-file-upload-button{
     sign(u).then((s) => { if (s !== u && el.getAttribute(a) === u) el.setAttribute(a, s); });
   };
 
-  // Reduce imágenes antes de subirlas (ahorra almacenamiento y egreso). Los PDF no se tocan.
   // Trae todos los registros por tandas: Supabase entrega máximo 1000 por consulta
   window.ipucTodos = async (consulta) => {
     const filas = [];
@@ -832,49 +831,81 @@ input[type="file"]::-webkit-file-upload-button{
     document.head.append(s);
   });
   // PDF: cada página se vuelve una imagen liviana. Solo se usa si de verdad pesa menos
+  // El objetivo es flexible para conservar el detalle de la identificación.
+  async function jpegAdaptativo(canvas, documento, objetivo) {
+    const calidades = documento ? [0.90, 0.84, 0.78, 0.74] : [0.88, 0.80, 0.73, 0.66];
+    let menor;
+    for (const q of calidades) {
+      const blob = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", q));
+      if (!blob?.size) continue;
+      if (!menor || blob.size < menor.size) menor = blob;
+      if (menor.size <= objetivo) break;
+    }
+    return menor;
+  }
+
   async function comprimirPdf(file) {
+    if (file.size <= 250000) return file;
+    let pdf;
     const cdn = "https://cdnjs.cloudflare.com/ajax/libs/";
     try {
       if (!window.pdfjsLib) await cargar(cdn + "pdf.js/3.11.174/pdf.min.js");
       if (!window.jspdf) await cargar(cdn + "jspdf/2.5.1/jspdf.umd.min.js");
       window.pdfjsLib.GlobalWorkerOptions.workerSrc = cdn + "pdf.js/3.11.174/pdf.worker.min.js";
-      const pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
+      pdf = await window.pdfjsLib.getDocument({ data: await file.arrayBuffer(), isEvalSupported: false }).promise;
       if (pdf.numPages > 10) return file;
       let out;
       for (let i = 1; i <= pdf.numPages; i++) {
         const page = await pdf.getPage(i), base = page.getViewport({ scale: 1 });
-        const vp = page.getViewport({ scale: 1400 / Math.max(base.width, base.height) });
+        // Evita aplanar texto seleccionable, formularios, firmas y anotaciones.
+        if ((await page.getTextContent()).items.length || (await page.getAnnotations()).length) return file;
+        const vp = page.getViewport({ scale: 2000 / Math.max(base.width, base.height) });
         const c = document.createElement("canvas");
         c.width = Math.round(vp.width); c.height = Math.round(vp.height);
         await page.render({ canvasContext: c.getContext("2d"), viewport: vp }).promise;
         const formato = [base.width, base.height], o = base.width > base.height ? "l" : "p";
         if (!out) out = new window.jspdf.jsPDF({ unit: "pt", format: formato, orientation: o });
         else out.addPage(formato, o);
-        out.addImage(c.toDataURL("image/jpeg", 0.6), "JPEG", 0, 0, base.width, base.height);
+        const imagen = await jpegAdaptativo(c, true, Math.min(250000, 1450000 / pdf.numPages));
+        if (!imagen) return file;
+        out.addImage(new Uint8Array(await imagen.arrayBuffer()), "JPEG", 0, 0, base.width, base.height);
       }
       const blob = out.output("blob");
       return blob.size < file.size ? new File([blob], file.name || "documento.pdf", { type: "application/pdf" }) : file;
     } catch (e) { console.warn("No se pudo comprimir el PDF:", e); return file; }
+    finally { try { await pdf?.destroy(); } catch {} }
   }
 
   // maxSide > 1000 significa documento (debe leerse); lo demás es foto de perfil
   window.ipucCompress = async (file, maxSide = 1000) => {
     if (file?.type === "application/pdf") return comprimirPdf(file);
     if (!file || !/^image\/(jpe?g|png|webp|heic|heif)$/i.test(file.type)) return file;
-    const doc = maxSide > 1000, lado = doc ? 1400 : 640, quality = doc ? 0.6 : 0.72;
+    const doc = maxSide > 1000, objetivo = doc ? 250000 : 60000;
+    if (file.type === "image/jpeg" && file.size <= objetivo) return file;
+    let img;
     try {
-      const img = await createImageBitmap(file, { imageOrientation: "from-image" });
-      const scale = Math.min(1, lado / Math.max(img.width, img.height));
+      img = await createImageBitmap(file, { imageOrientation: "from-image" });
       const c = document.createElement("canvas");
-      c.width = Math.round(img.width * scale); c.height = Math.round(img.height * scale);
-      const g = c.getContext("2d");
-      g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
-      g.drawImage(img, 0, 0, c.width, c.height);
-      img.close();
-      const blob = await new Promise((ok) => c.toBlob(ok, "image/jpeg", quality));
-      if (!blob || blob.size >= file.size) return file;
-      return new File([blob], (file.name || "foto").replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg" });
+      const mayor = Math.max(img.width, img.height);
+      let mejor = file, anterior = 0;
+      for (const lado of (doc ? [2000, 1700] : [640, 560, 480])) {
+        const escala = Math.min(1, lado / mayor);
+        if (escala === anterior) continue;
+        anterior = escala;
+        c.width = Math.max(1, Math.round(img.width * escala));
+        c.height = Math.max(1, Math.round(img.height * escala));
+        const g = c.getContext("2d");
+        g.imageSmoothingQuality = "high";
+        g.fillStyle = "#fff"; g.fillRect(0, 0, c.width, c.height);
+        g.drawImage(img, 0, 0, c.width, c.height);
+        const candidato = await jpegAdaptativo(c, doc, objetivo);
+        if (candidato && candidato.size < mejor.size) mejor = candidato;
+        if (mejor.size <= objetivo) break;
+      }
+      if (mejor === file) return file;
+      return new File([mejor], (file.name || "foto").replace(/\.[^.]*$/, "") + ".jpg", { type: "image/jpeg" });
     } catch (e) { console.warn("No se pudo comprimir:", e); return file; }
+    finally { img?.close(); }
   };
 
   window.ipucAuth = {
@@ -3363,7 +3394,7 @@ document.getElementById("cumplePwaMesSelect")?.addEventListener("change", (e) =>
 
   </script>
 <script src="./extras.js?v=6" defer></script>
-<script src="./funciones.js?v=3" defer></script>
+<script src="./funciones.js?v=4" defer></script>
 <style id="kabod">
 html[data-theme=light]{--bg:#f3f5fa;--card:#fff;--soft:#eef1f8;--text:#172033;--muted:#5a6580;--border:#dbe0ec;--accent:#2f5bd3}
 html[data-theme=dark]{--bg:#0d1220;--card:#161d30;--soft:#202940;--text:#eef1f8;--muted:#a3adc6;--border:#2c3650;--accent:#4f7bf0}

@@ -65,7 +65,7 @@
   }
 
   const plano = (t) => String(t).normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
-  const TIT = { estado: "Estado del miembro", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", optimizar: "Optimizar archivos" };
+  const TIT = { estado: "Estado del miembro", familia: "Familias", cartas: "Cartas y certificados", informe: "Informe para el pastor", uso: "Almacenamiento", optimizar: "Optimizar archivos" };
   let pant = "";
   async function abrir(p) {
     const { supabase, requireAuth } = window.ipucCtx;
@@ -81,6 +81,7 @@
     });
     pant = p; sel = null;
     $("fPan").style.display = "block"; $("fBody").innerHTML = ""; info("Cargando…");
+    if (p === "uso") return inicio();
     const r = await window.ipucTodos(() => supabase.from("members").select("*").order("first_names"));
     if (!pasos.length || sesion !== actual) return;
     if (r.error) return info("No se pudo cargar: " + r.error.message);
@@ -108,13 +109,66 @@
   function inicio() {
     sel = null; info("");
     $("fBody").innerHTML = `<h2>${TIT[pant]}</h2><div id="fCont"></div>`;
-    if (pant === "informe") {
+    if (pant === "uso") {
+      $("fCont").innerHTML = '<div id="fDatos" aria-live="polite"></div><button class="p" id="fActualizar">Actualizar</button>';
+      $("fActualizar").onclick = medir;
+      medir();
+    } else if (pant === "informe") {
       $("fCont").innerHTML = `<input id="fMes" type="month" value="${hoy().slice(0, 7)}"><button class="p" id="fPdf">Descargar informe en PDF</button>`;
       $("fPdf").onclick = () => informe($("fMes").value || hoy().slice(0, 7)).catch((e) => info(e.message));
     } else if (pant === "optimizar") {
       $("fCont").innerHTML = `<p>Comprime las fotos y documentos ya guardados. Se reemplazan los originales y no se puede deshacer: descarga antes una copia de los que quieras conservar.</p><button class="p" id="fOpt">Comprimir archivos guardados</button>`;
       $("fOpt").onclick = optimizar;
     } else buscador($("fCont"), todos, ficha);
+  }
+
+  const cuota = 1000000000;
+  const formato = n => n.toLocaleString("es-CO", {maximumFractionDigits:2});
+  const mb = n => formato(n / 1e6) + " MB";
+  let lectura = 0, ultima = 0;
+
+  async function medir() {
+    const boton = document.querySelector('#kUser [data-k="f_uso"]');
+    if (!boton) return;
+    const turno = ++lectura;
+    ultima = Date.now();
+    const panel = $("fDatos");
+    if (panel) panel.textContent = "Consultando almacenamiento…";
+    try {
+      const { data:d, error } = await window.ipucCtx.supabase.rpc("kabod_uso_v1");
+      if (turno !== lectura || !boton.isConnected) return;
+      if (error || !Number.isFinite(d?.total) || d.incompletos) throw Error();
+      const libre = Math.max(0, cuota - d.total);
+      const porcentaje = formato(Math.floor(d.total * 1000 / cuota) / 10) + " %";
+      const alerta = d.total >= cuota * 0.9;
+      boton.textContent = (alerta ? "⚠ " : "") + "Almacenamiento · " + porcentaje;
+      boton.style.color = alerta ? "var(--danger)" : "";
+      const aviso = $("fAlerta");
+      if (aviso) {
+        aviso.hidden = !alerta;
+        aviso.textContent = alerta ? "⚠ Almacenamiento al " + porcentaje + ". Quedan " + mb(libre) + "." : "";
+      }
+      if (!panel?.isConnected) return;
+      const promedio = (d.mediaFoto || 60000) + (d.mediaDoc || 250000);
+      const cantidad = Math.floor(libre / promedio);
+      panel.innerHTML = `
+        ${alerta ? '<p role="alert" style="color:var(--danger)"><strong>Has alcanzado el 90 % o más del espacio disponible.</strong></p>' : ""}
+        <h3>${porcentaje} utilizado</h3>
+        <progress aria-label="Uso del almacenamiento" style="width:100%;height:18px;accent-color:var(--${alerta ? "danger":"accent"})" max="${cuota}" value="${d.total}"></progress>
+        <p>${mb(d.total)} de 1 GB · ${mb(libre)} libres</p>
+        <p>Fotos · ${mb(d.fotos)}<br>Documentos · ${mb(d.docs)}<br>Otros · ${mb(d.total-d.fotos-d.docs)}</p>
+        <h3>≈ ${formato(cantidad)} miembros adicionales</h3>
+        <p>Una foto y un documento por persona, con un promedio de ${formato(promedio/1000)} KB. Se usan los archivos vinculados a fichas activas.${!d.mediaFoto || !d.mediaDoc ? " Para categorías sin datos se usan los objetivos de compresión." : ""}</p>
+        <small>Estimación para este proyecto con 1 GB. Otros proyectos de la organización pueden compartir la cuota.</small>
+        <h3>Posibles archivos huérfanos</h3>
+        <p>${formato(d.sinFoto)} fotos y ${formato(d.sinDoc)} documentos · ${mb(d.sinUso)}</p>
+        <small>Sin vínculo detectado en fichas, papelera o historial y con más de 24 horas. Este panel no elimina archivos.</small>
+        <p>Actualizado a las ${new Date().toLocaleTimeString("es-CO")}</p>`;
+    } catch {
+      if (turno !== lectura) return;
+      boton.textContent = "Almacenamiento · sin actualizar";
+      if (panel) panel.textContent = "No se pudo consultar el uso. Verifica la conexión, los permisos y la instalación de almacenamiento.sql.";
+    }
   }
 
   async function optimizar() {
@@ -150,6 +204,7 @@
     }
     btn.disabled = false;
     comprimiendo = false;
+    medir();
     progreso(`Listo: ${cambios} archivo(s) comprimidos, ${(ahorro / 1048576).toFixed(1)} MB liberados${fallos ? `, ${fallos} con error` : ""}.`);
   }
 
@@ -309,10 +364,39 @@
     ["estado", "familia", "cartas", "informe"].forEach(poner);
     // Optimizar solo para el superadministrador
     const sb = window.ipucCtx.supabase;
-    let puesto = false;
-    sb.auth.onAuthStateChange((ev, ses) => setTimeout(async () => {
-      if (!ses || puesto || (await sb.rpc("es_super")).data !== true) return;
-      if (!puesto) { puesto = true; poner("optimizar"); }
-    }, 0));
+    let cuenta = null, revision = 0;
+    const perfil = $("kUser");
+    new MutationObserver(() => {
+      if (perfil.classList.contains("on") && Date.now() - ultima > 15000) medir();
+    }).observe(perfil, {attributes:true, attributeFilter:["class"]});
+    setInterval(() => {
+      if (!document.hidden && Date.now() - ultima >= 300000) medir();
+    }, 60000);
+    sb.auth.onAuthStateChange((ev, ses) => {
+      const turno = ++revision;
+      const id = ses?.user?.id;
+      if (!ses || cuenta !== id) {
+        cuenta = id;
+        lectura++;
+        for (const k of ["f_uso","f_optimizar"]) {
+          c.querySelector('[data-k="'+k+'"]')?.remove();
+          $(k)?.remove();
+        }
+        $("fAlerta")?.remove();
+        if ($("fDatos")) $("fDatos").replaceChildren();
+      }
+      if (!ses) return;
+      setTimeout(async () => {
+        const {data} = await sb.rpc("es_super");
+        if (turno !== revision || data !== true || $("f_uso")) return;
+        poner("uso"); poner("optimizar");
+        const aviso = document.createElement("div");
+        aviso.id = "fAlerta"; aviso.hidden = true;
+        aviso.setAttribute("role","alert");
+        aviso.style.cssText = "color:var(--danger);padding:10px;font-weight:600";
+        c.prepend(aviso);
+        medir();
+      }, 0);
+    });
   })();
 })();
