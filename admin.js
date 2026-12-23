@@ -114,14 +114,15 @@
   function abrir(paso) { pila.push(paso); history.pushState({ adm: pila.length }, ""); mostrar(); }
 
   let ultimoAtras = 0;
-  addEventListener("popstate", (e) => {
+  // La app principal es la única que escucha "atrás" y le pregunta primero al panel
+  window.kAdminAtras = (e) => {
     ultimoAtras = Date.now();
-    if (!pila.length) return;
-    e.stopImmediatePropagation();
+    if (!pila.length) return false;
     pila.length = Math.min(pila.length, e.state?.adm || 0);
     const fn = despues; despues = null;
     fn ? fn() : mostrar();
-  }, true);
+    return true;
+  };
 
   async function exportar() {
     let filas = [];
@@ -192,7 +193,7 @@
       const s = toque; toque = null; if (!s) return;
       const dx = e.changedTouches[0].clientX - s.x, dy = e.changedTouches[0].clientY - s.y;
       if (Math.abs(dx) < 80 || Math.abs(dy) > Math.abs(dx) * 0.5 || Date.now() - s.t > 700 || (dx < 0 && s.x < innerWidth - 40)) return;
-      setTimeout(() => { if (ultimoAtras < s.t && pila.length) history.back(); }, 150);
+      setTimeout(() => { if (ultimoAtras < s.t && pila.length) history.back(); }, 350);
     }, { passive: true });
   });
 })();

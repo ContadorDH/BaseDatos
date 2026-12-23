@@ -2,7 +2,10 @@
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width,initial-scale=1.0" />
+  <meta name="viewport" content="width=device-width,initial-scale=1.0,viewport-fit=cover" />
+  <script>/* Se guarda el aviso de instalación: puede llegar antes de que cargue la app */
+    addEventListener("beforeinstallprompt", (e) => { e.preventDefault(); window.kPrompt = e; dispatchEvent(new Event("kinstalar")); });
+  </script>
   <title>IPUC · Miembros (PWA)</title>
 
   <!-- PWA -->
@@ -17,7 +20,7 @@
   <link rel="apple-touch-icon" sizes="180x180" href="./apple-icon.png">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="mobile-web-app-capable" content="yes">
-  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
   <meta name="apple-mobile-web-app-title" content="IPUC Miembros">
 
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
@@ -893,7 +896,7 @@ supabase.auth.onAuthStateChange((ev, session) => {
     const { data, error } = await supabase.rpc("es_super");
     if (error || data !== true) return;
     const s = document.createElement("script");
-    s.src = "./admin.js";
+    s.src = "./admin.js?v=2";
     document.body.appendChild(s);
   }, 0);
 });
@@ -3409,6 +3412,20 @@ html body #confirmContenedor .aviso{width:340px;padding:24px 20px;border-radius:
 #confirmContenedor .btn{flex:1 1 120px}
 #confirmContenedor.salir .aviso::before{content:"";display:block;width:58px;height:58px;margin:0 auto 14px;border-radius:50%;background:#ff4c6a22 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23ff4c6a' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M10 4H5v16h5M15 8l4 4-4 4M19 12H9'/%3E%3C/svg%3E") center/28px no-repeat}
 html body #confirmContenedor #confirmSi{background:#e0354f!important;border-color:#e0354f!important;color:#fff!important}
+/* Tema activo en avisos, carga y controles nativos */
+html[data-theme=light]{color-scheme:light}html[data-theme=dark]{color-scheme:dark}
+html[data-theme] body input[type=date]{color-scheme:inherit}
+html[data-theme] body .toast,html[data-theme] body .loader-box{background:var(--card);color:var(--text);border-color:var(--border)}
+html[data-theme] body .loader-title{color:var(--text)}html[data-theme] body .loader-sub{color:var(--muted)}
+/* Instalar la app */
+#kHome .acts{display:flex;align-items:center;gap:10px}
+#kHome #kInstall{padding:10px 14px;border:0;border-radius:22px;background:var(--accent);color:#fff;font-size:14px;font-weight:700}
+#kHome #kInstall[hidden]{display:none}
+#kIos{position:fixed;inset:0;z-index:975;display:none;align-items:flex-end;justify-content:center;background:#0008;font-family:system-ui,sans-serif}
+#kIos.on{display:flex}
+#kIos>div{width:100%;max-width:520px;background:var(--card);color:var(--text);border-radius:24px 24px 0 0;padding:20px 18px calc(20px + var(--sb));line-height:1.6}
+#kIos h3{margin:0 0 8px}
+#kIos button{width:100%;min-height:48px;border:0;border-radius:14px;background:var(--accent);color:#fff;font:700 15px system-ui}
 </style>
 <script>
 (() => {
@@ -3464,7 +3481,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
   const small = (k, ic, label) => `<button type="button" data-k="${k}">${I[ic]}${label}</button>`;
   const home = document.createElement("main"); home.id = "kHome";
   home.innerHTML = `<div class="in">
-    <div class="top"><div><div class="hi" id="kHi"></div><h1>Kabod</h1><div class="sub">Base de Datos de Miembros</div></div><button type="button" class="me" id="kMe" data-k="user" aria-label="Mi cuenta"></button></div>
+    <div class="top"><div><div class="hi" id="kHi"></div><h1>Kabod</h1><div class="sub">Base de Datos de Miembros</div></div><div class="acts"><button type="button" id="kInstall" hidden>Instalar</button><button type="button" class="me" id="kMe" data-k="user" aria-label="Mi cuenta"></button></div></div>
     <div class="total"><b id="kTotal">…</b><span id="kTotalTxt">miembros registrados</span></div>
     <button type="button" class="find" data-k="find">${I.find}Buscar por nombre o identificación</button>
     <div class="tiles">
@@ -3487,6 +3504,31 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
   user.innerHTML = `<div class="card2"><div class="who"><b id="kName">Mi cuenta</b><small id="kMail"></small></div>${[["btnEnablePush","Activar notificaciones"],["btnShareForm","Compartir formulario"],["theme","Cambiar tema"],["btnLogout","Cerrar sesión"]]
     .map(([k,n]) => `<button type="button" data-k="${k}">${I[k]}<span>${n}</span></button>`).join("")}</div>`;
   document.body.append(home, back, user);
+
+  // ===== Instalar la app =====
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+  const standalone = matchMedia("(display-mode: standalone)");
+  const install = document.getElementById("kInstall");
+  const sheet = document.createElement("div"); sheet.id = "kIos";
+  sheet.innerHTML = `<div role="dialog" aria-label="Instalar la app"><h3>Instalar en iPhone o iPad</h3>
+    <ol><li>Toque el botón <b>Compartir</b> del navegador (el cuadro con la flecha hacia arriba).</li>
+    <li>Elija <b>Agregar a inicio</b>.</li><li>Toque <b>Agregar</b>.</li></ol><button type="button">Entendido</button></div>`;
+  document.body.append(sheet);
+  let installed = false;
+  const paintInstall = () => { install.hidden = installed || standalone.matches || navigator.standalone === true || !(window.kPrompt || ios); };
+  addEventListener("kinstalar", () => { installed = false; paintInstall(); });
+  addEventListener("appinstalled", () => { installed = true; window.kPrompt = null; paintInstall(); });
+  standalone.addEventListener?.("change", paintInstall);
+  install.onclick = async () => {
+    const p = window.kPrompt;
+    if (!p) return void sheet.classList.add("on");
+    window.kPrompt = null; // cada aviso solo se puede usar una vez
+    p.prompt();
+    try { await p.userChoice; } catch {}
+    paintInstall();
+  };
+  sheet.onclick = (e) => { if (e.target === sheet || e.target.closest("button")) goBack(); };
+  paintInstall();
 
   // Saludo según la hora
   const greet = () => {
@@ -3522,7 +3564,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
 
   function apply(k) {
     screen = k; panelSeen = false; root.dataset.k = k;
-    root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on"); closeDoc();
+    root.classList.remove("k-search"); menu.style.display = "none"; user.classList.remove("on"); sheet.classList.remove("on"); closeDoc();
     tap("xX");
     if (isPanel(k)) { tap("xBtn"); tap(k === "list" ? "xT1" : "xT2"); decorate(); loadPhotos(); }
     else scrollTo(0, 0);
@@ -3540,20 +3582,29 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     if (open("confirmContenedor")) { tap("confirmNo"); return true; }
     if (open("cumplePwaContenedor")) { tap("btnCumplePwaClose"); return true; }
     if (doc.classList.contains("on")) { closeDoc(); return true; }
+    if (sheet.classList.contains("on")) { sheet.classList.remove("on"); return true; }
     if (user.classList.contains("on")) { user.classList.remove("on"); return true; }
     if (menu.style.display === "flex") { menu.style.display = "none"; return true; }
     if (root.classList.contains("k-search")) { root.classList.remove("k-search"); return true; }
     return false;
   }
   function goBack() {
-    if (screen === "home") closeTop();
+    if (screen === "home" && !history.state?.capa) closeTop();
     else history.back();
+  }
+  // Una ventana abierta desde el inicio necesita su propio paso, para que "atrás" la cierre sin salir
+  function guardLayer() {
+    if (screen !== "home" || history.state?.capa || history.state?.adm) return;
+    const shown = ["avisoContenedor", "confirmContenedor", "cumplePwaContenedor"].some((id) => document.getElementById(id)?.classList.contains("mostrar"))
+      || [user, sheet, doc].some((el) => el.classList.contains("on")) || menu.style.display === "flex";
+    if (shown) history.pushState({ k: "home", capa: 1 }, "");
   }
 
   history.replaceState({ k: "home" }, "");
   root.dataset.k = "home";
   addEventListener("popstate", (e) => {
     lastPop = Date.now();
+    if (window.kAdminAtras?.(e)) return;
     if (document.getElementById("au")) return;
     if (closeTop()) { if (screen !== "home") history.pushState({ k: screen }, ""); return; }
     const k = e.state?.k || "home";
@@ -3564,12 +3615,11 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
 
   home.onclick = (e) => {
     const k = e.target.closest("button")?.dataset.k; if (!k) return;
-    if (k === "user") { history.pushState({ k: "home" }, ""); return user.classList.add("on"); }
+    if (k === "user") return user.classList.add("on");
     if (k === "theme") return setT(t === "dark" ? "light" : "dark");
     if (k === "find") { go("ficha"); find.click(); return; }
     if (k === "new") { go("ficha"); tap("btnNew"); return; }
     if (k === "ficha" || isPanel(k)) return go(k);
-    if (k === "btnCumplePwaOpen") history.pushState({ k: "home" }, ""); // para que "atrás" cierre la ventana
     tap(k);
   };
 
@@ -3771,6 +3821,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
   });
 
   new MutationObserver(() => {
+    guardLayer();
     if (isPanel(screen)) { decorate(); loadPhotos(); }
     // Si la lista se cierra sola (al elegir un miembro), se pasa a la ficha
     if (isPanel(screen)) {
@@ -3809,7 +3860,7 @@ html body #confirmContenedor #confirmSi{background:#e0354f!important;border-colo
     if (dx < 0 && s.x < innerWidth - 40) return; // hacia la izquierda solo desde el borde derecho
     if ((s.el === document.activeElement && s.el.matches("input,textarea")) || scrollsSideways(s.el)) return;
     // Si el teléfono ya retrocedió con su propio gesto, no retroceder dos veces
-    setTimeout(() => { if (lastPop < s.t) goBack(); }, 150);
+    setTimeout(() => { if (lastPop < s.t) goBack(); }, 350);
   }, { passive: true });
 })();
 </script>
