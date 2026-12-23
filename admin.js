@@ -30,7 +30,7 @@
   document.body.insertAdjacentHTML("beforeend", `<button id="aOpen" hidden></button>
   <div id="aPan"><header><button class="back" data-a="atras" aria-label="Atrás">←</button><h2 id="aTit"></h2></header>
   <p id="aInfo"></p><div id="aList"></div></div>
-  <div id="aSheet"><div><p id="aPreg"></p><button class="main" data-a="si">Sí, continuar</button><button class="no" data-a="no">Cancelar</button></div></div>`);
+  <div id="aSheet"><div><p id="aPreg"></p><div id="aTiempos"></div><button class="main" id="aSi" data-a="si">Sí, continuar</button><button class="no" data-a="no">Cancelar</button></div></div>`);
   // Entrada dentro del menú del perfil, antes de "Cerrar sesión"
   const item = document.createElement("button");
   item.type = "button"; item.dataset.k = "aOpen"; item.textContent = "Superadministrador";
@@ -56,7 +56,15 @@
     $("aPan").style.display = p ? "block" : "none";
     $("aSheet").style.display = "none";
     if (!p) return;
-    if (p.v === "conf") { $("aPreg").textContent = p.texto; $("aSheet").style.display = "flex"; return; }
+    if (p.v === "conf" || p.v === "tiempo") {
+      const t = p.v === "tiempo";
+      $("aPreg").textContent = t ? "¿Por cuánto tiempo podrá editar y eliminar?" : p.texto;
+      $("aSi").style.display = t ? "none" : "";
+      $("aTiempos").innerHTML = !t ? "" : [[15, "15 minutos"], [30, "30 minutos"], [60, "1 hora"], [180, "3 horas"], [1440, "1 día"]]
+        .map(([m, n]) => `<button class="main" data-min="${m}">${n}</button>`).join("") +
+        (p.activo ? `<button class="main" data-min="0" style="background:#d63a55">Quitar el permiso temporal</button>` : "");
+      $("aSheet").style.display = "flex"; return;
+    }
     $("aTit").textContent = TIT[p.v];
     $("aList").innerHTML = ""; $("aInfo").textContent = "Cargando…";
     let html = "";
@@ -74,12 +82,13 @@
             `<i class="chip">${estado(c)}</i>`, `<i class="av">${esc((c.nombre || c.correo)[0].toUpperCase())}</i>`)).join("");
       } else {
         const c = cuentas.find((x) => x.correo === p.correo);
+        const hasta = c?.temporal ? (await supabase.rpc("admin_permiso", { p_correo: c.correo })).data : null;
         const sw = (a, t, s, on) => fila(`data-a="${a}"`, t, s, `<i class="sw ${on ? "on" : ""}"></i>`);
         html = !c ? "<p>Esta cuenta ya no tiene acceso.</p>" : `<p><b>${esc(c.nombre || "Sin nombre")}</b><br>${esc(c.correo)} · ${estado(c)}</p>` +
           (c.es_yo ? "<p>Es tu cuenta: tienes todos los permisos.</p>" : !c.autorizado ? `<button class="main" data-a="autorizar">Autorizar</button>` :
             sw("editar", "Editar cualquier registro", "Siempre, también los de otras personas", c.puede_editar) +
             sw("eliminar", "Eliminar cualquier registro", "Van a la papelera", c.puede_eliminar) +
-            fila(`data-a="temporal"`, "Permiso por 1 hora", c.temporal ? "Activo ahora" : "Editar y eliminar solo durante una hora") +
+            fila(`data-a="temporal"`, "Permiso temporal", c.temporal ? (hasta ? "Activo hasta " + fecha(hasta) : "Activo ahora") : "Elige por cuánto tiempo") +
             sw("bloquear", "Bloquear cuenta", "No puede ver ni hacer nada", c.bloqueado) +
             fila(`data-a="quitar"`, `<span class="red">Quitar acceso</span>`, "Vuelve a quedar sin autorización"));
       }
@@ -147,6 +156,18 @@
     const a = b.dataset.a, p = pila[pila.length - 1];
     if (b.dataset.ir) return abrir({ v: b.dataset.ir, correo: b.dataset.correo });
     if (a === "atras" || a === "no") return history.back();
+    if (b.dataset.min !== undefined) {
+      const correo = pila[pila.length - 2].correo, minutos = Number(b.dataset.min);
+      despues = async () => {
+        await mostrar();
+        const { error } = await supabase.rpc("admin_permiso", { p_correo: correo, p_minutos: minutos });
+        if (error) return fallo(error);
+        await mostrar();
+        $("aInfo").textContent = minutos ? "Permiso activado." : "Permiso quitado.";
+      };
+      return history.back();
+    }
+    if (a === "temporal") return abrir({ v: "tiempo", activo: cuentas.find((c) => c.correo === p.correo)?.temporal });
     if (a === "si") { despues = p.fn; return history.back(); }
     if (!a) return;
     if (a === "exportar") return exportar().catch(fallo);
